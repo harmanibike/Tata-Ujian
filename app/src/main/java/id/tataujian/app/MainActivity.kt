@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun startLocalServer(): String = try {
-        if (server == null) server = LocalExamServer().also { it.start(5_000, false) }
+        if (server == null) server = LocalExamServer(this).also { it.start(5_000, false) }
         "Server berjalan"
     } catch (e: Exception) {
         server = null
