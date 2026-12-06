@@ -1,6 +1,7 @@
 package id.tataujian.app
 
 import android.os.Bundle
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -19,7 +20,6 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 
 class MainActivity : ComponentActivity() {
-    private var server: LocalExamServer? = null
     private lateinit var database: ExamDatabase
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,16 +37,17 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun startLocalServer(): String = try {
-        if (server == null) server = LocalExamServer(this).also { it.start(5_000, false) }
-        "Server berjalan"
-    } catch (e: Exception) { server = null; "Gagal menjalankan server: " + (e.message ?: "periksa port 8080") }
-    private fun stopLocalServer() { server?.stop(); server = null }
+        val intent = Intent(this, LocalExamService::class.java).setAction(LocalExamService.ACTION_START)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
+        "Server berjalan di latar belakang"
+    } catch (e: Exception) { "Gagal menjalankan server: " + (e.message ?: "periksa izin aplikasi") }
+    private fun stopLocalServer() { startService(Intent(this, LocalExamService::class.java).setAction(LocalExamService.ACTION_STOP)) }
     private fun localIpAddress(): String = try {
         NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
             .filterIsInstance<Inet4Address>().firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
             ?.hostAddress ?: "IP belum tersedia"
     } catch (_: Exception) { "IP belum tersedia" }
-    override fun onDestroy() { stopLocalServer(); database.close(); super.onDestroy() }
+    override fun onDestroy() { database.close(); super.onDestroy() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
