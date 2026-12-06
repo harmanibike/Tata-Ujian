@@ -291,7 +291,8 @@ private fun TataUjianScreen(
                             Text("Laporan hasil ujian: ${resultExam?.title ?: ""}", style = MaterialTheme.typography.titleLarge)
                             OutlinedTextField(value=passingScore,onValueChange={passingScore=it.filter(Char::isDigit).take(3)},label={Text("Batas nilai kelulusan")},suffix={Text("/ 100")},singleLine=true,modifier=Modifier.fillMaxWidth())
                             val minimum = (passingScore.toIntOrNull() ?: 75).coerceIn(0,100)
-                            Text("Daftar nilai peserta • batas lulus: $minimum", style=MaterialTheme.typography.bodyMedium)\n                            OutlinedButton(onClick={ resultExam?.let { message=exportSummaryPdf(it,results,minimum) } },enabled=resultExam != null && results.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text("Ekspor rekap seluruh peserta ke PDF")}
+                            Text("Daftar nilai peserta • batas lulus: $minimum", style=MaterialTheme.typography.bodyMedium)
+                            OutlinedButton(onClick={ resultExam?.let { message=exportSummaryPdf(it,results,minimum) } },enabled=resultExam != null && results.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text("Ekspor rekap seluruh peserta ke PDF")}
                             if (results.isEmpty()) Text("Belum ada peserta yang mengirim jawaban.")
                             results.sortedByDescending { it.score }.forEach { item ->
                                 HorizontalDivider()
@@ -308,7 +309,8 @@ private fun TataUjianScreen(
                                 val student = results.firstOrNull { it.id == selectedSubmission }
                                 HorizontalDivider()
                                 Text("Detail laporan: ${student?.studentName ?: "Peserta"}",style=MaterialTheme.typography.titleMedium)
-                                Text("Nilai ${student?.score ?: 0} • ${if((student?.score ?: 0) >= minimum) "LULUS" else "TIDAK LULUS"}",style=MaterialTheme.typography.titleMedium,color=if((student?.score ?: 0) >= minimum) Color(0xFF16834A) else MaterialTheme.colorScheme.error)\n                                OutlinedButton(onClick={ if(resultExam != null && student != null) message=exportStudentPdf(resultExam,student,reportDetails,minimum) },enabled=student != null,modifier=Modifier.fillMaxWidth()){Text("Ekspor laporan peserta ke PDF")}
+                                Text("Nilai ${student?.score ?: 0} • ${if((student?.score ?: 0) >= minimum) "LULUS" else "TIDAK LULUS"}",style=MaterialTheme.typography.titleMedium,color=if((student?.score ?: 0) >= minimum) Color(0xFF16834A) else MaterialTheme.colorScheme.error)
+                                OutlinedButton(onClick={ if(resultExam != null && student != null) message=exportStudentPdf(resultExam,student,reportDetails,minimum) },enabled=student != null,modifier=Modifier.fillMaxWidth()){Text("Ekspor laporan peserta ke PDF")}
                                 reportDetails.forEach { detail ->
                                     Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFF5F7FA))) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
