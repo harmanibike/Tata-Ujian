@@ -13,7 +13,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
             val exams = JSONArray()
             database.listPublishedExams().forEach { exam ->
                 exams.put(JSONObject().apply {
-                    put("id", exam.id); put("title", exam.title); put("durationMinutes", exam.durationMinutes)
+                    put("id", exam.id); put("title", exam.title); put("subject", exam.subject); put("durationMinutes", exam.durationMinutes)
                 })
             }
             return json(Response.Status.OK, exams)
@@ -88,7 +88,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
         </style></head><body><header><h1>Tata Ujian</h1><div>Portal ujian peserta</div></header>
         <main><section class="card" id="listCard"><h2>Daftar ujian</h2><p class="muted">Pilih ujian, masukkan nama dan kode dari pengawas.</p><div id="exams">Memuat ujian...</div></section>
         <section class="card" id="loginCard" hidden><button onclick="showList()">← Kembali</button><h2 id="loginTitle">Masuk ujian</h2>
-        <label>Nama peserta</label><input id="studentName" maxlength="60" placeholder="Nama lengkap">
+        <label>Nama siswa / murid</label><input id="studentName" maxlength="60" placeholder="Masukkan nama lengkap siswa">
         <label>Kode ujian</label><input id="accessCode" maxlength="12" placeholder="Kode dari pengawas">
         <button onclick="startExam()">Mulai ujian</button><p class="muted" id="loginError"></p></section>
         <section class="card" id="examCard" hidden><div class="timer" id="timer">Sisa waktu: --:--</div><h2 id="examTitle"></h2>
@@ -98,7 +98,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
         let selected=null,exam=null,seconds=0,timerId=null,submitted=false;
         const $=id=>document.getElementById(id);
         fetch('/api/exams').then(r=>r.json()).then(items=>{
-          $('exams').innerHTML=items.length?items.map(x=>'<div class="exam"><strong>'+esc(x.title)+'</strong><p class="muted">Durasi '+x.durationMinutes+' menit</p><button onclick="choose('+x.id+',\''+escAttr(x.title)+'\')">Masuk ujian</button></div>').join(''):'<p>Belum ada ujian yang dipublikasikan.</p>';
+          $('exams').innerHTML=items.length?items.map(x=>'<div class="exam"><strong>'+esc(x.title)+'</strong><p class="muted">'+esc(x.subject)+' • Durasi '+x.durationMinutes+' menit</p><button onclick="choose('+x.id+',\''+escAttr(x.title)+'\')">Masuk ujian</button></div>').join(''):'<p>Belum ada ujian yang dipublikasikan.</p>';
         }).catch(()=>$('exams').textContent='Gagal memuat daftar ujian.');
         function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
         function escAttr(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
@@ -107,7 +107,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
         async function startExam(){
           $('loginError').textContent='';const name=$('studentName').value.trim(),code=$('accessCode').value.trim();
           try{const r=await fetch('/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({examId:selected,name,code})});const data=await r.json();if(!r.ok)throw Error(data.error||'Gagal masuk');
-            exam={...data,name,code};$('loginCard').hidden=true;$('examCard').hidden=false;$('examTitle').textContent=data.title;
+            exam={...data,name,code};$('loginCard').hidden=true;$('examCard').hidden=false;$('examTitle').textContent=data.subject+' • '+data.title;
             $('questions').innerHTML=data.questions.map((q,i)=>'<div class="question"><strong>'+ (i+1)+'. '+esc(q.question)+'</strong>'+q.options.map((o,j)=>'<label class="option"><input type="radio" name="q'+q.id+'" value="'+String.fromCharCode(65+j)+'"> '+String.fromCharCode(65+j)+'. '+esc(o)+'</label>').join('')+'</div>').join('');
             seconds=data.durationMinutes*60;updateTimer();timerId=setInterval(()=>{seconds--;updateTimer();if(seconds<=0)submitExam();},1000);
           }catch(e){$('loginError').textContent=e.message;}
