@@ -13,19 +13,25 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
 class MainActivity : ComponentActivity() {
     private var server: LocalExamServer? = null
+    private lateinit var database: ExamDatabase
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        database = ExamDatabase(this)
         setContent {
             TataUjianScreen(
                 onStart = { startLocalServer() },
                 onStop = { stopLocalServer() },
-                getAddress = { localIpAddress() }
+                getAddress = { localIpAddress() },
+                loadExams = { database.listExams() },
+                createExam = { title, code, duration -> database.createExam(title, code, duration) },
+                publishExam = { id, published -> database.setPublished(id, published) }
             )
         }
     }
@@ -44,32 +50,51 @@ class MainActivity : ComponentActivity() {
             .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
             ?.hostAddress ?: "IP belum tersedia"
     } catch (_: Exception) { "IP belum tersedia" }
-    override fun onDestroy() { stopLocalServer(); super.onDestroy() }
+    override fun onDestroy() {
+        stopLocalServer()
+        database.close()
+        super.onDestroy()
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TataUjianScreen(onStart: () -> String, onStop: () -> Unit, getAddress: () -> String) {
+private fun TataUjianScreen(
+    onStart: () -> String,
+    onStop: () -> Unit,
+    getAddress: () -> String,
+    loadExams: () -> List<ExamRecord>,
+    createExam: (String, String, Int) -> Long,
+    publishExam: (Long, Boolean) -> Unit
+) {
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Server belum dijalankan") }
     var ip by remember { mutableStateOf("IP belum tersedia") }
-    MaterialTheme(colorScheme = lightColorScheme(primary = androidx.compose.ui.graphics.Color(0xFF173F75))) {
+    var title by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var duration by remember { mutableStateOf("60") }
+    var message by remember { mutableStateOf("") }
+    var exams by remember { mutableStateOf(emptyList<ExamRecord>()) }
+    fun refreshExams() { exams = loadExams() }
+    LaunchedEffect(Unit) { refreshExams() }
+
+    MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF173F75))) {
         Scaffold(topBar = { TopAppBar(title = { Text("Tata Ujian") }) }) { padding ->
             Column(
                 modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)) {
                     Column(Modifier.fillMaxWidth().padding(22.dp)) {
                         Icon(Icons.Default.School, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(38.dp))
                         Spacer(Modifier.height(12.dp))
                         Text("Sistem Ujian Lokal", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimary)
-                        Text("Kelola ujian melalui HP dan layani peserta lewat Wi-Fi yang sama.", color = MaterialTheme.colorScheme.onPrimary)
+                        Text("Buat ujian di HP admin, peserta bergabung melalui browser pada Wi-Fi yang sama.", color = MaterialTheme.colorScheme.onPrimary)
                     }
                 }
-                Text("Panel server", style = MaterialTheme.typography.titleLarge)
+                Text("Server lokal", style = MaterialTheme.typography.titleLarge)
                 Card {
-                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Wifi, null)
                             Spacer(Modifier.width(8.dp))
@@ -78,8 +103,8 @@ private fun TataUjianScreen(onStart: () -> String, onStop: () -> Unit, getAddres
                         Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (running) {
                             Text("Alamat peserta", style = MaterialTheme.typography.labelLarge)
-                            Text("http://" + ip + ":8080", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
-                            Text("Peserta harus terhubung ke Wi-Fi yang sama.")
+                            Text("http://$ip:8080", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                            Text("Bagikan alamat ini kepada peserta di jaringan Wi-Fi yang sama.")
                             OutlinedButton(onClick = { onStop(); running = false; status = "Server dihentikan" }, modifier = Modifier.fillMaxWidth()) { Text("Hentikan Server") }
                         } else {
                             Button(onClick = {
@@ -90,9 +115,52 @@ private fun TataUjianScreen(onStart: () -> String, onStop: () -> Unit, getAddres
                         }
                     }
                 }
-                Text("Fondasi aplikasi", style = MaterialTheme.typography.titleLarge)
-                listOf("Server lokal port 8080", "Portal browser peserta awal", "Endpoint pemeriksaan /health", "Berikutnya: login, bank soal, dan timer").forEach {
-                    ListItem(headlineContent = { Text(it) })
+                Text("Buat ujian baru", style = MaterialTheme.typography.titleLarge)
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Nama ujian") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = code, onValueChange = { code = it.filter(Char::isLetterOrDigit).take(12).uppercase() }, label = { Text("Kode akses (4-12 karakter)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = duration, onValueChange = { duration = it.filter(Char::isDigit).take(3) }, label = { Text("Durasi (menit)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Button(
+                            onClick = {
+                                try {
+                                    createExam(title, code, duration.toInt())
+                                    message = "Ujian berhasil dibuat."
+                                    title = ""; code = ""; duration = "60"
+                                    refreshExams()
+                                } catch (e: Exception) {
+                                    message = e.message ?: "Tidak dapat membuat ujian."
+                                }
+                            },
+                            enabled = title.isNotBlank() && code.length in 4..12 && (duration.toIntOrNull() ?: 0) in 1..600,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Simpan Ujian") }
+                        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("Daftar ujian (${exams.size})", style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = { refreshExams() }) { Text("Muat ulang") }
+                }
+                if (exams.isEmpty()) {
+                    Text("Belum ada ujian. Buat ujian pertama di atas.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    exams.forEach { exam ->
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(exam.title, style = MaterialTheme.typography.titleMedium)
+                                Text("Kode: ${exam.accessCode} • ${exam.durationMinutes} menit")
+                                Text(if (exam.isPublished) "Status: Dipublikasikan" else "Status: Draft")
+                                OutlinedButton(
+                                    onClick = {
+                                        publishExam(exam.id, !exam.isPublished)
+                                        refreshExams()
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text(if (exam.isPublished) "Tarik publikasi" else "Publikasikan ke peserta") }
+                            }
+                        }
+                    }
                 }
             }
         }
