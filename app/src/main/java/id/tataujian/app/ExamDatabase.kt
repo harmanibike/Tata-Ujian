@@ -4,17 +4,20 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.json.JSONObject
 
 data class ExamRecord(val id: Long, val title: String, val accessCode: String, val durationMinutes: Int, val isPublished: Boolean)
 data class QuestionRecord(val id: Long, val examId: Long, val question: String, val optionA: String, val optionB: String, val optionC: String, val optionD: String, val correctAnswer: String)
+data class SubmissionResult(val id: Long, val score: Int, val correct: Int, val total: Int)
 
-class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 2) {
+class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE exams (
             id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, access_code TEXT NOT NULL UNIQUE,
             duration_minutes INTEGER NOT NULL DEFAULT 60, is_published INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
         )""")
         createQuestionsTable(db)
+        createSubmissionsTable(db)
     }
     private fun createQuestionsTable(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS questions (
@@ -24,8 +27,16 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
             FOREIGN KEY(exam_id) REFERENCES exams(id) ON DELETE CASCADE
         )""")
     }
+    private fun createSubmissionsTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS submissions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, exam_id INTEGER NOT NULL, student_name TEXT NOT NULL,
+            answers TEXT NOT NULL, correct_count INTEGER NOT NULL, total_questions INTEGER NOT NULL,
+            score INTEGER NOT NULL, submitted_at INTEGER NOT NULL
+        )""")
+    }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createQuestionsTable(db)
+        if (oldVersion < 3) createSubmissionsTable(db)
     }
     fun createExam(title: String, accessCode: String, durationMinutes: Int): Long {
         require(title.isNotBlank()) { "Judul ujian wajib diisi" }
@@ -55,6 +66,22 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
             while (c.moveToNext()) result += QuestionRecord(c.getLong(0),c.getLong(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5),c.getString(6),c.getString(7))
         }
         return result
+    }
+    fun publishedExam(id: Long, accessCode: String): ExamRecord? =
+        listPublishedExams().firstOrNull { it.id == id && it.accessCode.equals(accessCode.trim(), true) }
+    fun submitAnswers(examId: Long, studentName: String, answers: JSONObject): SubmissionResult {
+        val questions = listQuestions(examId)
+        require(questions.isNotEmpty()) { "Ujian belum memiliki soal" }
+        var correct = 0
+        questions.forEach { q -> if (answers.optString(q.id.toString()).uppercase() == q.correctAnswer) correct++ }
+        val score = (correct * 100) / questions.size
+        val values = ContentValues().apply {
+            put("exam_id", examId); put("student_name", studentName.trim()); put("answers", answers.toString())
+            put("correct_count", correct); put("total_questions", questions.size); put("score", score)
+            put("submitted_at", System.currentTimeMillis())
+        }
+        val id = writableDatabase.insertOrThrow("submissions", null, values)
+        return SubmissionResult(id, score, correct, questions.size)
     }
     fun setPublished(id: Long, published: Boolean) {
         val values = ContentValues().apply { put("is_published", if (published) 1 else 0) }
