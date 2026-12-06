@@ -65,7 +65,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 }
                 json(Response.Status.OK, JSONObject().put("examId", exam.id).put("title", exam.title)
                     .put("subject", exam.subject).put("durationMinutes", exam.durationMinutes)
-                    .put("attemptToken", attempt.first).put("startedAt", attempt.second).put("questions", items))
+                    .put("attemptToken", attempt.first).put("startedAt", attempt.second).put("serverNow", System.currentTimeMillis()).put("questions", items))
             } catch (e: Exception) {
                 json(Response.Status.BAD_REQUEST, JSONObject().put("error", e.message ?: "Tidak dapat masuk sesi bersama"))
             }
