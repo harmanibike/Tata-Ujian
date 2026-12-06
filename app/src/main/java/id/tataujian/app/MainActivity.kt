@@ -36,7 +36,8 @@ class MainActivity : ComponentActivity() {
                 publishExam = { id,p -> database.setPublished(id,p) },
                 createQuestion = { id,q,a,b,c,d,key -> database.createQuestion(id,q,a,b,c,d,key) },
                 countQuestions = { id -> database.listQuestions(id).size },
-                loadResults = { id -> database.listSubmissions(id) }
+                loadResults = { id -> database.listSubmissions(id) },
+                loadSubmissionDetails = { id -> database.submissionDetails(id) }
             )
         }
     }
@@ -93,7 +94,8 @@ private fun TataUjianScreen(
     publishExam: (Long,Boolean) -> Unit,
     createQuestion: (Long,String,String,String,String,String,String) -> Long,
     countQuestions: (Long) -> Int,
-    loadResults: (Long) -> List<SubmissionRecord>
+    loadResults: (Long) -> List<SubmissionRecord>,
+    loadSubmissionDetails: (Long) -> List<SubmissionAnswerDetail>
 ) {
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Server belum dijalankan") }
@@ -117,6 +119,9 @@ private fun TataUjianScreen(
     var bulkPreview by remember { mutableStateOf(emptyList<ParsedQuestion>()) }
     var resultsExam by remember { mutableStateOf<Long?>(null) }
     var results by remember { mutableStateOf(emptyList<SubmissionRecord>()) }
+    var selectedSubmission by remember { mutableStateOf<Long?>(null) }
+    var reportDetails by remember { mutableStateOf(emptyList<SubmissionAnswerDetail>()) }
+    var passingScore by remember { mutableStateOf("75") }
     fun refreshExams() { exams = loadExams() }
     LaunchedEffect(Unit) {
         refreshExams()
@@ -193,19 +198,40 @@ private fun TataUjianScreen(
                     val resultExam = exams.firstOrNull { it.id == resultsExam }
                     Card {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Rekap nilai: ${resultExam?.title ?: ""}", style = MaterialTheme.typography.titleLarge)
+                            Text("Laporan hasil ujian: ${resultExam?.title ?: ""}", style = MaterialTheme.typography.titleLarge)
+                            OutlinedTextField(value=passingScore,onValueChange={passingScore=it.filter(Char::isDigit).take(3)},label={Text("Batas nilai kelulusan")},suffix={Text("/ 100")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                            val minimum = (passingScore.toIntOrNull() ?: 75).coerceIn(0,100)
+                            Text("Daftar nilai peserta • batas lulus: $minimum", style=MaterialTheme.typography.bodyMedium)
                             if (results.isEmpty()) Text("Belum ada peserta yang mengirim jawaban.")
-                            results.forEach { item ->
+                            results.sortedByDescending { it.score }.forEach { item ->
                                 HorizontalDivider()
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(item.studentName, style = MaterialTheme.typography.titleMedium)
-                                        Text("Benar ${item.correct}/${item.total}", style = MaterialTheme.typography.bodySmall)
+                                        Text("Benar ${item.correct}/${item.total} • Nilai ${item.score}", style = MaterialTheme.typography.bodySmall)
+                                        Text(if(item.score >= minimum) "LULUS" else "TIDAK LULUS", color=if(item.score >= minimum) Color(0xFF16834A) else MaterialTheme.colorScheme.error, style=MaterialTheme.typography.labelLarge)
                                     }
-                                    Text("${item.score}", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                                    OutlinedButton(onClick={selectedSubmission=item.id;reportDetails=loadSubmissionDetails(item.id)}) { Text("Lihat laporan") }
                                 }
                             }
-                            TextButton(onClick={resultsExam=null;results=emptyList()},modifier=Modifier.fillMaxWidth()){Text("Tutup rekap")}
+                            if(selectedSubmission != null) {
+                                val student = results.firstOrNull { it.id == selectedSubmission }
+                                HorizontalDivider()
+                                Text("Detail laporan: ${student?.studentName ?: "Peserta"}",style=MaterialTheme.typography.titleMedium)
+                                Text("Nilai ${student?.score ?: 0} • ${if((student?.score ?: 0) >= minimum) "LULUS" else "TIDAK LULUS"}",style=MaterialTheme.typography.titleMedium,color=if((student?.score ?: 0) >= minimum) Color(0xFF16834A) else MaterialTheme.colorScheme.error)
+                                reportDetails.forEach { detail ->
+                                    Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFF5F7FA))) {
+                                        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                            Text("Soal ${detail.number}. ${detail.question}",style=MaterialTheme.typography.bodyLarge)
+                                            Text("Jawaban peserta: ${if(detail.selectedKey.isBlank()) "Belum dijawab" else detail.selectedKey + ". " + detail.selectedText}",color=if(detail.isCorrect) Color(0xFF16834A) else MaterialTheme.colorScheme.error)
+                                            Text("Jawaban benar: ${detail.correctKey}. ${detail.correctText}",color=Color(0xFF16834A))
+                                            Text(if(detail.isCorrect) "BENAR" else "SALAH",style=MaterialTheme.typography.labelSmall,color=if(detail.isCorrect) Color(0xFF16834A) else MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                                TextButton(onClick={selectedSubmission=null;reportDetails=emptyList()},modifier=Modifier.fillMaxWidth()){Text("Tutup detail laporan")}
+                            }
+                            TextButton(onClick={resultsExam=null;results=emptyList();selectedSubmission=null;reportDetails=emptyList()},modifier=Modifier.fillMaxWidth()){Text("Tutup laporan")}
                         }
                     }
                 }
