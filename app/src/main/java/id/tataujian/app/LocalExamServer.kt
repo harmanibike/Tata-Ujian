@@ -37,7 +37,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                     })
                 }
                 json(Response.Status.OK, JSONObject().put("examId", exam.id).put("title", exam.title)
-                    .put("durationMinutes", exam.durationMinutes).put("attemptToken", attempt.first).put("startedAt", attempt.second).put("questions", items))
+                    .put("durationMinutes", exam.durationMinutes).put("attemptToken", attempt.first).put("startedAt", attempt.second).put("serverNow", System.currentTimeMillis()).put("questions", items))
             } catch (e: Exception) {
                 json(Response.Status.BAD_REQUEST, JSONObject().put("error", e.message ?: "Tidak dapat memulai ujian"))
             }
@@ -55,7 +55,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 val startedAt = sharedSession.startedAt ?: throw IllegalArgumentException("Waktu mulai sesi belum tersedia")
                 val questions = database.listQuestions(exam.id)
                 require(questions.isNotEmpty()) { "Ujian belum memiliki soal" }
-                val attempt = database.startAttemptAt(exam.id, name, startedAt, exam.durationMinutes)
+                val attempt = database.startOrResumeSharedAttempt(sharedSession.id, exam.id, name, startedAt, exam.durationMinutes)
                 val items = JSONArray()
                 questions.forEach { q ->
                     items.put(JSONObject().apply {
