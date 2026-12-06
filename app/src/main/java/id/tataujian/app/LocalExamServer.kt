@@ -70,6 +70,8 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
     }
     private fun json(status: Response.Status, value: JSONObject): Response =
         newFixedLengthResponse(status, "application/json; charset=utf-8", value.toString())
+    private fun json(status: Response.Status, value: JSONArray): Response =
+        newFixedLengthResponse(status, "application/json; charset=utf-8", value.toString())
 
     private fun participantPage(): String = """
         <!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
