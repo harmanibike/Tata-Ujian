@@ -9,6 +9,7 @@ import org.json.JSONObject
 data class ExamRecord(val id: Long, val title: String, val accessCode: String, val durationMinutes: Int, val isPublished: Boolean)
 data class QuestionRecord(val id: Long, val examId: Long, val question: String, val optionA: String, val optionB: String, val optionC: String, val optionD: String, val correctAnswer: String)
 data class SubmissionResult(val id: Long, val score: Int, val correct: Int, val total: Int)
+data class SubmissionRecord(val id: Long, val examId: Long, val studentName: String, val correct: Int, val total: Int, val score: Int, val submittedAt: Long)
 
 class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -82,6 +83,17 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         }
         val id = writableDatabase.insertOrThrow("submissions", null, values)
         return SubmissionResult(id, score, correct, questions.size)
+    }
+    fun listSubmissions(examId: Long): List<SubmissionRecord> {
+        val result = mutableListOf<SubmissionRecord>()
+        readableDatabase.query("submissions",
+            arrayOf("id","exam_id","student_name","correct_count","total_questions","score","submitted_at"),
+            "exam_id = ?", arrayOf(examId.toString()), null, null, "submitted_at DESC").use { c ->
+            while (c.moveToNext()) result += SubmissionRecord(
+                c.getLong(0), c.getLong(1), c.getString(2), c.getInt(3), c.getInt(4), c.getInt(5), c.getLong(6)
+            )
+        }
+        return result
     }
     fun setPublished(id: Long, published: Boolean) {
         val values = ContentValues().apply { put("is_published", if (published) 1 else 0) }
