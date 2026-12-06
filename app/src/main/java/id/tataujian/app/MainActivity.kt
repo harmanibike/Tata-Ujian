@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -30,7 +31,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             TataUjianScreen(
                 onStart = { startLocalServer() }, onStop = { stopLocalServer() },
-                getAddress = { localIpAddress() }, loadExams = { database.listExams() },
+                getAddress = { localIpAddress() }, getServerState = { serverState() }, loadExams = { database.listExams() },
                 createExam = { t,s,c,d -> database.createExam(t,s,c,d) },
                 publishExam = { id,p -> database.setPublished(id,p) },
                 createQuestion = { id,q,a,b,c,d,key -> database.createQuestion(id,q,a,b,c,d,key) },
@@ -42,9 +43,13 @@ class MainActivity : ComponentActivity() {
     private fun startLocalServer(): String = try {
         val intent = Intent(this, LocalExamService::class.java).setAction(LocalExamService.ACTION_START)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-        "Server berjalan di latar belakang"
+        "Server sedang dimulai..."
     } catch (e: Exception) { "Gagal menjalankan server: " + (e.message ?: "periksa izin aplikasi") }
     private fun stopLocalServer() { startService(Intent(this, LocalExamService::class.java).setAction(LocalExamService.ACTION_STOP)) }
+    private fun serverState(): Pair<Boolean, String> {
+        val prefs = getSharedPreferences("tata_ujian_server", MODE_PRIVATE)
+        return prefs.getBoolean("running", false) to prefs.getString("status", "Server belum dijalankan").orEmpty()
+    }
     private fun localIpAddress(): String = try {
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
         val wifiNetworks = connectivity.allNetworks.filter { network ->
@@ -83,7 +88,7 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TataUjianScreen(
-    onStart: () -> String, onStop: () -> Unit, getAddress: () -> String,
+    onStart: () -> String, onStop: () -> Unit, getAddress: () -> String, getServerState: () -> Pair<Boolean,String>,
     loadExams: () -> List<ExamRecord>, createExam: (String,String,String,Int) -> Long,
     publishExam: (Long,Boolean) -> Unit,
     createQuestion: (Long,String,String,String,String,String,String) -> Long,
@@ -113,7 +118,16 @@ private fun TataUjianScreen(
     var resultsExam by remember { mutableStateOf<Long?>(null) }
     var results by remember { mutableStateOf(emptyList<SubmissionRecord>()) }
     fun refreshExams() { exams = loadExams() }
-    LaunchedEffect(Unit) { refreshExams() }
+    LaunchedEffect(Unit) {
+        refreshExams()
+        while (true) {
+            val state = getServerState()
+            running = state.first
+            status = state.second
+            if (running) ip = getAddress()
+            delay(700)
+        }
+    }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF173F75))) {
         Scaffold(topBar = { TopAppBar(title = { Text("Tata Ujian") }) }) { padding ->
@@ -136,7 +150,7 @@ private fun TataUjianScreen(
                             Text(if (ip.startsWith("IP belum tersedia")) ip else "http://$ip:8080", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
                             OutlinedButton(onClick = { ip=getAddress() }, modifier=Modifier.fillMaxWidth()) { Text("Perbarui IP") }
                             OutlinedButton(onClick = { onStop(); running=false; status="Server dihentikan" }, modifier=Modifier.fillMaxWidth()) { Text("Hentikan Server") }
-                        } else Button(onClick={ status=onStart(); running=status=="Server berjalan"; ip=getAddress() }, modifier=Modifier.fillMaxWidth()) { Text("Mulai Server") }
+                        } else Button(onClick={ status=onStart(); running=false }, modifier=Modifier.fillMaxWidth()) { Text("Mulai Server") }
                     }
                 }
                 Text("Buat ujian baru", style = MaterialTheme.typography.titleLarge)
