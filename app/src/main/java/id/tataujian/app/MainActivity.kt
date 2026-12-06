@@ -76,6 +76,7 @@ private fun TataUjianScreen(
     var optionD by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("A") }
     var bulkQuestions by remember { mutableStateOf("") }
+    var bulkPreview by remember { mutableStateOf(emptyList<ParsedQuestion>()) }
     var resultsExam by remember { mutableStateOf<Long?>(null) }
     var results by remember { mutableStateOf(emptyList<SubmissionRecord>()) }
     fun refreshExams() { exams = loadExams() }
@@ -166,14 +167,28 @@ private fun TataUjianScreen(
                             OutlinedTextField(bulkQuestions,{bulkQuestions=it},label={Text("Tempel kumpulan soal")},modifier=Modifier.fillMaxWidth(),minLines=6,maxLines=14)
                             Button(onClick={
                                 try {
-                                    val parsed = parseBulkQuestions(bulkQuestions)
-                                    require(parsed.isNotEmpty()) { "Belum ada soal yang terbaca." }
-                                    parsed.forEach { item -> createQuestion(selectedExam!!,item.question,item.a,item.b,item.c,item.d,item.key) }
-                                    message="${parsed.size} soal berhasil diimpor."
-                                    bulkQuestions=""
-                                    refreshExams()
+                                    bulkPreview = parseBulkQuestions(bulkQuestions)
+                                    require(bulkPreview.isNotEmpty()) { "Belum ada soal yang terbaca." }
+                                    message="Pratinjau ${bulkPreview.size} soal siap. Periksa lalu tekan Simpan semua."
                                 } catch(e:Exception) { message=e.message ?: "Impor soal gagal" }
-                            },enabled=bulkQuestions.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Impor semua soal")}
+                            },enabled=bulkQuestions.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Periksa format soal")}
+                            if (bulkPreview.isNotEmpty()) {
+                                Text("Pratinjau: ${bulkPreview.size} soal terbaca", style=MaterialTheme.typography.titleMedium, color=MaterialTheme.colorScheme.primary)
+                                bulkPreview.take(3).forEachIndexed { index, item ->
+                                    Text("${index+1}. ${item.question}", style=MaterialTheme.typography.bodyMedium)
+                                    Text("A. ${item.a}   B. ${item.b}   C. ${item.c}   D. ${item.d} • Kunci ${item.key}", style=MaterialTheme.typography.bodySmall)
+                                }
+                                if (bulkPreview.size > 3) Text("dan ${bulkPreview.size-3} soal lainnya…", style=MaterialTheme.typography.bodySmall)
+                                Button(onClick={
+                                    try {
+                                        bulkPreview.forEach { item -> createQuestion(selectedExam!!,item.question,item.a,item.b,item.c,item.d,item.key) }
+                                        message="${bulkPreview.size} soal berhasil disimpan."
+                                        bulkPreview=emptyList()
+                                        bulkQuestions=""
+                                        refreshExams()
+                                    } catch(e:Exception) { message=e.message ?: "Gagal menyimpan soal" }
+                                },modifier=Modifier.fillMaxWidth()){Text("Simpan semua ${bulkPreview.size} soal")}
+                            }
                             HorizontalDivider()
                             Text("Input satu soal secara manual", style=MaterialTheme.typography.titleMedium)
                             Text("Kunci jawaban")
