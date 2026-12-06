@@ -75,6 +75,7 @@ private fun TataUjianScreen(
     var optionC by remember { mutableStateOf("") }
     var optionD by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("A") }
+    var bulkQuestions by remember { mutableStateOf("") }
     var resultsExam by remember { mutableStateOf<Long?>(null) }
     var results by remember { mutableStateOf(emptyList<SubmissionRecord>()) }
     fun refreshExams() { exams = loadExams() }
@@ -160,6 +161,21 @@ private fun TataUjianScreen(
                             OutlinedTextField(optionB,{optionB=it},label={Text("Pilihan B")},modifier=Modifier.fillMaxWidth())
                             OutlinedTextField(optionC,{optionC=it},label={Text("Pilihan C")},modifier=Modifier.fillMaxWidth())
                             OutlinedTextField(optionD,{optionD=it},label={Text("Pilihan D")},modifier=Modifier.fillMaxWidth())
+                            Text("Impor banyak soal sekaligus", style=MaterialTheme.typography.titleMedium)
+                            Text("Salin 30 soal atau lebih dari Word/Notepad, lalu tempel di sini. Setiap soal memakai nomor, pilihan A-D, dan Kunci: B.", style=MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(bulkQuestions,{bulkQuestions=it},label={Text("Tempel kumpulan soal")},modifier=Modifier.fillMaxWidth(),minLines=6,maxLines=14)
+                            Button(onClick={
+                                try {
+                                    val parsed = parseBulkQuestions(bulkQuestions)
+                                    require(parsed.isNotEmpty()) { "Belum ada soal yang terbaca." }
+                                    parsed.forEach { item -> createQuestion(selectedExam!!,item.question,item.a,item.b,item.c,item.d,item.key) }
+                                    message="${parsed.size} soal berhasil diimpor."
+                                    bulkQuestions=""
+                                    refreshExams()
+                                } catch(e:Exception) { message=e.message ?: "Impor soal gagal" }
+                            },enabled=bulkQuestions.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text("Impor semua soal")}
+                            HorizontalDivider()
+                            Text("Input satu soal secara manual", style=MaterialTheme.typography.titleMedium)
                             Text("Kunci jawaban")
                             Row(horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                                 listOf("A","B","C","D").forEach { key -> Row(verticalAlignment=Alignment.CenterVertically) { RadioButton(selected=answer==key,onClick={answer=key});Text(key) } }
@@ -178,4 +194,27 @@ private fun TataUjianScreen(
             }
         }
     }
+}
+
+private data class ParsedQuestion(val question:String,val a:String,val b:String,val c:String,val d:String,val key:String)
+
+private fun parseBulkQuestions(raw:String): List<ParsedQuestion> {
+    val normalized = raw.replace("\r\n","\n").replace("\r","\n")
+    val starts = Regex("(?m)^\\s*\\d+\\s*[.)]\\s*").findAll(normalized).toList()
+    require(starts.isNotEmpty()) { "Gunakan nomor soal seperti 1. Pertanyaan" }
+    val result = mutableListOf<ParsedQuestion>()
+    starts.forEachIndexed { index, match ->
+        val end = if (index + 1 < starts.size) starts[index + 1].range.first else normalized.length
+        val block = normalized.substring(match.range.last + 1, end).trim()
+        val optionMatches = Regex("(?im)^\\s*([A-D])[.)]\\s*(.*)$").findAll(block).toList()
+        val keyMatch = Regex("(?im)^\\s*(?:Kunci(?:\\s*jawaban)?|Jawaban)\\s*[:= -]\\s*([A-D])\\s*$").find(block)
+        require(optionMatches.size == 4) { "Soal ${index+1}: harus memiliki pilihan A, B, C, dan D." }
+        require(keyMatch != null) { "Soal ${index+1}: tambahkan Kunci: A/B/C/D." }
+        val question = block.substring(0, optionMatches.first().range.first).trim()
+        require(question.isNotBlank()) { "Soal ${index+1}: pertanyaan kosong." }
+        val options = optionMatches.associate { it.groupValues[1].uppercase() to it.groupValues[2].trim() }
+        require(listOf("A","B","C","D").all { !options[it].isNullOrBlank() }) { "Soal ${index+1}: pilihan jawaban tidak boleh kosong." }
+        result += ParsedQuestion(question,options["A"]!!,options["B"]!!,options["C"]!!,options["D"]!!,keyMatch!!.groupValues[1].uppercase())
+    }
+    return result
 }
