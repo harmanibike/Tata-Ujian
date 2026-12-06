@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
             TataUjianScreen(
                 onStart = { startLocalServer() }, onStop = { stopLocalServer() },
                 getAddress = { localIpAddress() }, loadExams = { database.listExams() },
-                createExam = { t,c,d -> database.createExam(t,c,d) },
+                createExam = { t,s,c,d -> database.createExam(t,s,c,d) },
                 publishExam = { id,p -> database.setPublished(id,p) },
                 createQuestion = { id,q,a,b,c,d,key -> database.createQuestion(id,q,a,b,c,d,key) },
                 countQuestions = { id -> database.listQuestions(id).size },
@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TataUjianScreen(
     onStart: () -> String, onStop: () -> Unit, getAddress: () -> String,
-    loadExams: () -> List<ExamRecord>, createExam: (String,String,Int) -> Long,
+    loadExams: () -> List<ExamRecord>, createExam: (String,String,String,Int) -> Long,
     publishExam: (Long,Boolean) -> Unit,
     createQuestion: (Long,String,String,String,String,String,String) -> Long,
     countQuestions: (Long) -> Int,
@@ -64,6 +64,9 @@ private fun TataUjianScreen(
     var status by remember { mutableStateOf("Server belum dijalankan") }
     var ip by remember { mutableStateOf("IP belum tersedia") }
     var title by remember { mutableStateOf("") }
+    var subject by remember { mutableStateOf("Matematika") }
+    var subjectExpanded by remember { mutableStateOf(false) }
+    val subjects = listOf("Pendidikan Agama","PPKn","Bahasa Indonesia","Bahasa Inggris","Matematika","IPA","IPS","Informatika","PJOK","Seni Budaya","Sejarah","Geografi","Ekonomi","Fisika","Kimia","Biologi","Tema Tematik","Lainnya")
     var code by remember { mutableStateOf("") }
     var duration by remember { mutableStateOf("60") }
     var message by remember { mutableStateOf("") }
@@ -108,11 +111,19 @@ private fun TataUjianScreen(
                 Text("Buat ujian baru", style = MaterialTheme.typography.titleLarge)
                 Card {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(title,{title=it},label={Text("Nama ujian")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(title,{title=it},label={Text("Nama ujian / tema")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                        ExposedDropdownMenuBox(expanded=subjectExpanded,onExpandedChange={subjectExpanded=it}) {
+                            OutlinedTextField(value=subject,onValueChange={subject=it;subjectExpanded=true},label={Text("Pilih mata pelajaran")},singleLine=true,modifier=Modifier.menuAnchor().fillMaxWidth(),trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded=subjectExpanded)})
+                            ExposedDropdownMenu(expanded=subjectExpanded,onDismissRequest={subjectExpanded=false}) {
+                                subjects.filter { it.contains(subject,ignoreCase=true) || subject.isBlank() }.forEach { item ->
+                                    DropdownMenuItem(text={Text(item)},onClick={subject=item;subjectExpanded=false})
+                                }
+                            }
+                        }
                         OutlinedTextField(code,{code=it.filter(Char::isLetterOrDigit).take(12).uppercase()},label={Text("Kode akses (4-12 karakter)")},singleLine=true,modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(duration,{duration=it.filter(Char::isDigit).take(3)},label={Text("Durasi (menit)")},singleLine=true,modifier=Modifier.fillMaxWidth())
                         Button(onClick={
-                            try { createExam(title,code,duration.toInt()); message="Ujian berhasil dibuat."; title="";code="";duration="60";refreshExams() }
+                            try { createExam(title,subject,code,duration.toInt()); message="Ujian berhasil dibuat."; title="";subject="Matematika";code="";duration="60";refreshExams() }
                             catch(e:Exception){message=e.message ?: "Tidak dapat membuat ujian."}
                         },enabled=title.isNotBlank() && code.length in 4..12 && (duration.toIntOrNull()?:0) in 1..600,modifier=Modifier.fillMaxWidth()){Text("Simpan Ujian")}
                     }
@@ -122,6 +133,7 @@ private fun TataUjianScreen(
                     Card {
                         Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                             Text(exam.title,style=MaterialTheme.typography.titleMedium)
+                            Text("Mapel: ${exam.subject}",style=MaterialTheme.typography.bodyMedium)
                             Text("Kode: ${exam.accessCode} • ${exam.durationMinutes} menit • ${countQuestions(exam.id)} soal")
                             Text(if(exam.isPublished) "Status: Dipublikasikan" else "Status: Draft")
                             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
