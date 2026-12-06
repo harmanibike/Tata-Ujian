@@ -5,6 +5,14 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -37,9 +45,89 @@ class MainActivity : ComponentActivity() {
                 createQuestion = { id,q,a,b,c,d,key -> database.createQuestion(id,q,a,b,c,d,key) },
                 countQuestions = { id -> database.listQuestions(id).size },
                 loadResults = { id -> database.listSubmissions(id) },
-                loadSubmissionDetails = { id -> database.submissionDetails(id) }
+                loadSubmissionDetails = { id -> database.submissionDetails(id) },
+                exportStudentPdf = { exam, student, details, minimum -> exportPdf("Laporan_\${student.studentName}", buildStudentReport(exam, student, details, minimum)) },
+                exportSummaryPdf = { exam, rows, minimum -> exportPdf("Rekap_\${exam.title}", buildSummaryReport(exam, rows, minimum)) }
             )
         }
+    }
+    private fun buildStudentReport(exam: ExamRecord, student: SubmissionRecord, details: List<SubmissionAnswerDetail>, minimum: Int): List<String> {
+        val lines = mutableListOf("TATA UJIAN - LAPORAN HASIL UJIAN", "Mata pelajaran: ${exam.subject}", "Ujian: ${exam.title}", "Nama peserta: ${student.studentName}", "Nilai: ${student.score}", "Benar: ${student.correct} dari ${student.total}", "Batas kelulusan: $minimum", "Status: ${if (student.score >= minimum) "LULUS" else "TIDAK LULUS"}", "")
+        details.forEach { d ->
+            lines += "Soal ${d.number}: ${d.question}"
+            lines += "Jawaban peserta: ${if (d.selectedKey.isBlank()) "Tidak dijawab" else d.selectedKey + ". " + d.selectedText}"
+            lines += "Jawaban benar: ${d.correctKey}. ${d.correctText}"
+            lines += "Hasil: ${if (d.isCorrect) "BENAR" else "SALAH"}"
+            lines += ""
+        }
+        lines += "Dicetak: ${SimpleDateFormat("dd-MM-yyyy HH:mm", Locale("id","ID")).format(Date())}"
+        return lines
+    }
+    private fun buildSummaryReport(exam: ExamRecord, rows: List<SubmissionRecord>, minimum: Int): List<String> {
+        val lines = mutableListOf("TATA UJIAN - REKAP NILAI PESERTA", "Mata pelajaran: ${exam.subject}", "Ujian: ${exam.title}", "Batas kelulusan: $minimum", "Jumlah peserta: ${rows.size}", "Lulus: ${rows.count { it.score >= minimum }}", "Tidak lulus: ${rows.count { it.score < minimum }}", "")
+        rows.sortedByDescending { it.score }.forEachIndexed { index, item ->
+            lines += "${index + 1}. ${item.studentName} | Nilai: ${item.score} | Benar: ${item.correct}/${item.total} | ${if (item.score >= minimum) "LULUS" else "TIDAK LULUS"}"
+        }
+        lines += ""
+        lines += "Dicetak: ${SimpleDateFormat("dd-MM-yyyy HH:mm", Locale("id","ID")).format(Date())}"
+        return lines
+    }
+    private fun exportPdf(fileName: String, lines: List<String>): String {
+        val pdf = PdfDocument()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f; color = android.graphics.Color.BLACK }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 16f; typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD); color = android.graphics.Color.rgb(23,63,117) }
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 42f
+        val contentWidth = pageWidth - margin * 2
+        val lineHeight = 17f
+        val wrapped = mutableListOf<String>()
+        lines.forEach { raw ->
+            if (raw.isBlank()) { wrapped += ""; return@forEach }
+            var remaining = raw
+            while (paint.measureText(remaining) > contentWidth) {
+                var cut = remaining.length
+                while (cut > 1 && paint.measureText(remaining.substring(0,cut)) > contentWidth) cut--
+                val split = remaining.lastIndexOf(' ', cut).let { if (it > 0) it else cut }
+                wrapped += remaining.substring(0,split)
+                remaining = remaining.substring(split).trimStart()
+            }
+            wrapped += remaining
+        }
+        var pageNumber = 0
+        var page: PdfDocument.Page? = null
+        var canvas: android.graphics.Canvas? = null
+        var y = 0f
+        fun newPage() {
+            page?.let { pdf.finishPage(it) }
+            pageNumber++
+            page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth,pageHeight,pageNumber).create())
+            canvas = page!!.canvas
+            y = margin
+            canvas!!.drawText("TATA UJIAN", margin, y, titlePaint)
+            y += 30f
+        }
+        newPage()
+        wrapped.forEachIndexed { index, line ->
+            if (y > pageHeight - margin) newPage()
+            canvas!!.drawText(line, margin, y, if (index == 0) titlePaint else paint)
+            y += lineHeight
+        }
+        page?.let { pdf.finishPage(it) }
+        val safeName = fileName.replace(Regex("[^A-Za-z0-9_-]"), "_").take(50) + ".pdf"
+        return try {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+                if (android.os.Build.VERSION.SDK_INT >= 29) put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Tata Ujian")
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Tidak dapat membuat file PDF")
+            contentResolver.openOutputStream(uri)?.use { pdf.writeTo(it) } ?: throw IllegalStateException("Tidak dapat menyimpan PDF")
+            "PDF berhasil disimpan di folder Download/Tata Ujian: $safeName"
+        } catch (e: Exception) {
+            "Gagal membuat PDF: ${e.message ?: "kesalahan penyimpanan"}"
+        } finally { pdf.close() }
     }
     private fun startLocalServer(): String = try {
         val intent = Intent(this, LocalExamService::class.java).setAction(LocalExamService.ACTION_START)
@@ -201,7 +289,7 @@ private fun TataUjianScreen(
                             Text("Laporan hasil ujian: ${resultExam?.title ?: ""}", style = MaterialTheme.typography.titleLarge)
                             OutlinedTextField(value=passingScore,onValueChange={passingScore=it.filter(Char::isDigit).take(3)},label={Text("Batas nilai kelulusan")},suffix={Text("/ 100")},singleLine=true,modifier=Modifier.fillMaxWidth())
                             val minimum = (passingScore.toIntOrNull() ?: 75).coerceIn(0,100)
-                            Text("Daftar nilai peserta • batas lulus: $minimum", style=MaterialTheme.typography.bodyMedium)
+                            Text("Daftar nilai peserta • batas lulus: $minimum", style=MaterialTheme.typography.bodyMedium)\n                            OutlinedButton(onClick={ resultExam?.let { message=exportSummaryPdf(it,results,minimum) } },enabled=resultExam != null && results.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text("Ekspor rekap seluruh peserta ke PDF")}
                             if (results.isEmpty()) Text("Belum ada peserta yang mengirim jawaban.")
                             results.sortedByDescending { it.score }.forEach { item ->
                                 HorizontalDivider()
@@ -218,7 +306,7 @@ private fun TataUjianScreen(
                                 val student = results.firstOrNull { it.id == selectedSubmission }
                                 HorizontalDivider()
                                 Text("Detail laporan: ${student?.studentName ?: "Peserta"}",style=MaterialTheme.typography.titleMedium)
-                                Text("Nilai ${student?.score ?: 0} • ${if((student?.score ?: 0) >= minimum) "LULUS" else "TIDAK LULUS"}",style=MaterialTheme.typography.titleMedium,color=if((student?.score ?: 0) >= minimum) Color(0xFF16834A) else MaterialTheme.colorScheme.error)
+                                Text("Nilai ${student?.score ?: 0} • ${if((student?.score ?: 0) >= minimum) "LULUS" else "TIDAK LULUS"}",style=MaterialTheme.typography.titleMedium,color=if((student?.score ?: 0) >= minimum) Color(0xFF16834A) else MaterialTheme.colorScheme.error)\n                                OutlinedButton(onClick={ if(resultExam != null && student != null) message=exportStudentPdf(resultExam,student,reportDetails,minimum) },enabled=student != null,modifier=Modifier.fillMaxWidth()){Text("Ekspor laporan peserta ke PDF")}
                                 reportDetails.forEach { detail ->
                                     Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFF5F7FA))) {
                                         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
