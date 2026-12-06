@@ -13,7 +13,7 @@ data class SubmissionResult(val id: Long, val score: Int, val correct: Int, val 
 data class SubmissionRecord(val id: Long, val examId: Long, val studentName: String, val correct: Int, val total: Int, val score: Int, val submittedAt: Long)
 data class SubmissionAnswerDetail(val number: Int, val question: String, val selectedKey: String, val selectedText: String, val correctKey: String, val correctText: String, val isCorrect: Boolean)
 
-class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 6) {
+class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 7) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE exams (
             id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT NOT NULL DEFAULT 'Umum', access_code TEXT NOT NULL UNIQUE,
@@ -23,6 +23,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         createSubmissionsTable(db)
         createAttemptsTable(db)
         createSharedSessionTables(db)
+        createSharedAttemptLinks(db)
     }
     private fun createQuestionsTable(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS questions (
@@ -51,10 +52,43 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         if (oldVersion < 4) createAttemptsTable(db)
         if (oldVersion < 5) db.execSQL("ALTER TABLE exams ADD COLUMN subject TEXT NOT NULL DEFAULT 'Umum'")
         if (oldVersion < 6) createSharedSessionTables(db)
+        if (oldVersion < 7) createSharedAttemptLinks(db)
     }
     private fun createSharedSessionTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS shared_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, access_code TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'DRAFT', started_at INTEGER, created_at INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS session_assignments (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL, student_name TEXT NOT NULL, exam_id INTEGER NOT NULL, UNIQUE(session_id, student_name), FOREIGN KEY(session_id) REFERENCES shared_sessions(id) ON DELETE CASCADE, FOREIGN KEY(exam_id) REFERENCES exams(id) ON DELETE CASCADE)")
+    }
+    private fun createSharedAttemptLinks(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS session_attempt_links (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL, student_name TEXT NOT NULL, attempt_token TEXT NOT NULL UNIQUE, UNIQUE(session_id, student_name))")
+    }
+    fun startOrResumeSharedAttempt(sessionId: Long, examId: Long, studentName: String, startedAt: Long, durationMinutes: Int): Pair<String, Long> {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val existing = db.rawQuery("SELECT l.attempt_token,a.exam_id,a.expires_at,a.submitted_at FROM session_attempt_links l JOIN exam_attempts a ON a.token=l.attempt_token WHERE l.session_id=? AND l.student_name=? COLLATE NOCASE", arrayOf(sessionId.toString(), studentName.trim())).use { cur ->
+                if (!cur.moveToFirst()) null else arrayOf(cur.getString(0), cur.getLong(1).toString(), cur.getLong(2).toString(), if(cur.isNull(3)) "" else cur.getLong(3).toString())
+            }
+            if (existing != null) {
+                require(existing[1].toLong() == examId) { "Penugasan mata pelajaran siswa ini telah berubah. Hubungi guru." }
+                require(existing[3].isEmpty()) { "Ujian Anda sudah dikirim. Anda tidak dapat mengerjakan ulang." }
+                require(System.currentTimeMillis() <= existing[2].toLong() + 30_000L) { "Waktu ujian telah habis." }
+                db.setTransactionSuccessful()
+                return existing[0] to startedAt
+            }
+            val now = System.currentTimeMillis()
+            val expiresAt = startedAt + durationMinutes * 60_000L
+            require(now <= expiresAt) { "Waktu ujian untuk sesi ini telah habis" }
+            val token = UUID.randomUUID().toString()
+            db.insertOrThrow("exam_attempts", null, ContentValues().apply {
+                put("token", token); put("exam_id", examId); put("student_name", studentName.trim())
+                put("started_at", startedAt); put("expires_at", expiresAt)
+            })
+            db.insertOrThrow("session_attempt_links", null, ContentValues().apply {
+                put("session_id", sessionId); put("student_name", studentName.trim()); put("attempt_token", token)
+            })
+            db.setTransactionSuccessful()
+            return token to startedAt
+        } finally { db.endTransaction() }
     }
     data class SharedSession(val id: Long, val title: String, val accessCode: String, val status: String, val startedAt: Long?)
     data class SessionAssignment(val id: Long, val studentName: String, val examId: Long, val examTitle: String, val subject: String)
