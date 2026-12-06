@@ -42,6 +42,34 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 json(Response.Status.BAD_REQUEST, JSONObject().put("error", e.message ?: "Tidak dapat memulai ujian"))
             }
         }
+        if (session.uri == "/api/session-start" && session.method == Method.POST) {
+            return try {
+                val body = readBody(session)
+                val name = body.optString("name").trim()
+                val sessionCode = body.optString("sessionCode").trim()
+                require(name.length in 2..60) { "Nama peserta harus 2-60 karakter" }
+                val assigned = database.assignedExam(sessionCode, name)
+                    ?: throw IllegalArgumentException("Sesi belum dimulai, nama belum ditugaskan, atau kode sesi salah")
+                val sharedSession = assigned.first
+                val exam = assigned.second
+                val startedAt = sharedSession.startedAt ?: throw IllegalArgumentException("Waktu mulai sesi belum tersedia")
+                val questions = database.listQuestions(exam.id)
+                require(questions.isNotEmpty()) { "Ujian belum memiliki soal" }
+                val attempt = database.startAttemptAt(exam.id, name, startedAt, exam.durationMinutes)
+                val items = JSONArray()
+                questions.forEach { q ->
+                    items.put(JSONObject().apply {
+                        put("id", q.id); put("question", q.question)
+                        put("options", JSONArray().put(q.optionA).put(q.optionB).put(q.optionC).put(q.optionD))
+                    })
+                }
+                json(Response.Status.OK, JSONObject().put("examId", exam.id).put("title", exam.title)
+                    .put("subject", exam.subject).put("durationMinutes", exam.durationMinutes)
+                    .put("attemptToken", attempt.first).put("startedAt", attempt.second).put("questions", items))
+            } catch (e: Exception) {
+                json(Response.Status.BAD_REQUEST, JSONObject().put("error", e.message ?: "Tidak dapat masuk sesi bersama"))
+            }
+        }
         if (session.uri == "/api/submit" && session.method == Method.POST) {
             return try {
                 val body = readBody(session)
