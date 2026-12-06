@@ -5,13 +5,14 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONObject
+import java.util.UUID
 
 data class ExamRecord(val id: Long, val title: String, val accessCode: String, val durationMinutes: Int, val isPublished: Boolean)
 data class QuestionRecord(val id: Long, val examId: Long, val question: String, val optionA: String, val optionB: String, val optionC: String, val optionD: String, val correctAnswer: String)
 data class SubmissionResult(val id: Long, val score: Int, val correct: Int, val total: Int)
 data class SubmissionRecord(val id: Long, val examId: Long, val studentName: String, val correct: Int, val total: Int, val score: Int, val submittedAt: Long)
 
-class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 3) {
+class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE exams (
             id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, access_code TEXT NOT NULL UNIQUE,
@@ -19,6 +20,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         )""")
         createQuestionsTable(db)
         createSubmissionsTable(db)
+        createAttemptsTable(db)
     }
     private fun createQuestionsTable(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS questions (
@@ -35,9 +37,16 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
             score INTEGER NOT NULL, submitted_at INTEGER NOT NULL
         )""")
     }
+    private fun createAttemptsTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS exam_attempts (
+            token TEXT PRIMARY KEY, exam_id INTEGER NOT NULL, student_name TEXT NOT NULL,
+            started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, submitted_at INTEGER
+        )""")
+    }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createQuestionsTable(db)
         if (oldVersion < 3) createSubmissionsTable(db)
+        if (oldVersion < 4) createAttemptsTable(db)
     }
     fun createExam(title: String, accessCode: String, durationMinutes: Int): Long {
         require(title.isNotBlank()) { "Judul ujian wajib diisi" }
@@ -70,19 +79,44 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
     }
     fun publishedExam(id: Long, accessCode: String): ExamRecord? =
         listPublishedExams().firstOrNull { it.id == id && it.accessCode.equals(accessCode.trim(), true) }
-    fun submitAnswers(examId: Long, studentName: String, answers: JSONObject): SubmissionResult {
-        val questions = listQuestions(examId)
-        require(questions.isNotEmpty()) { "Ujian belum memiliki soal" }
-        var correct = 0
-        questions.forEach { q -> if (answers.optString(q.id.toString()).uppercase() == q.correctAnswer) correct++ }
-        val score = (correct * 100) / questions.size
+    fun startAttempt(examId: Long, studentName: String, durationMinutes: Int): Pair<String, Long> {
+        val now = System.currentTimeMillis()
+        val token = UUID.randomUUID().toString()
         val values = ContentValues().apply {
-            put("exam_id", examId); put("student_name", studentName.trim()); put("answers", answers.toString())
-            put("correct_count", correct); put("total_questions", questions.size); put("score", score)
-            put("submitted_at", System.currentTimeMillis())
+            put("token", token); put("exam_id", examId); put("student_name", studentName.trim())
+            put("started_at", now); put("expires_at", now + durationMinutes * 60_000L)
         }
-        val id = writableDatabase.insertOrThrow("submissions", null, values)
-        return SubmissionResult(id, score, correct, questions.size)
+        writableDatabase.insertOrThrow("exam_attempts", null, values)
+        return token to now
+    }
+    fun submitAnswers(token: String, examId: Long, studentName: String, answers: JSONObject): SubmissionResult {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val attempt = db.query("exam_attempts", arrayOf("exam_id","student_name","expires_at","submitted_at"),
+                "token = ?", arrayOf(token), null, null, null).use { cur ->
+                if (!cur.moveToFirst()) null else Triple(cur.getLong(0), cur.getString(1),
+                    Pair(cur.getLong(2), if (cur.isNull(3)) null else cur.getLong(3)))
+            } ?: throw IllegalArgumentException("Sesi ujian tidak ditemukan")
+            require(attempt.first == examId && attempt.second.equals(studentName.trim(), true)) { "Sesi ujian tidak cocok" }
+            require(attempt.third.second == null) { "Jawaban untuk sesi ini sudah pernah dikirim" }
+            require(System.currentTimeMillis() <= attempt.third.first + 30_000L) { "Waktu ujian telah habis" }
+            val questions = listQuestions(examId)
+            require(questions.isNotEmpty()) { "Ujian belum memiliki soal" }
+            var correct = 0
+            questions.forEach { q -> if (answers.optString(q.id.toString()).uppercase() == q.correctAnswer) correct++ }
+            val score = (correct * 100) / questions.size
+            val now = System.currentTimeMillis()
+            val values = ContentValues().apply {
+                put("exam_id", examId); put("student_name", studentName.trim()); put("answers", answers.toString())
+                put("correct_count", correct); put("total_questions", questions.size); put("score", score); put("submitted_at", now)
+            }
+            val id = db.insertOrThrow("submissions", null, values)
+            val update = ContentValues().apply { put("submitted_at", now) }
+            require(db.update("exam_attempts", update, "token = ? AND submitted_at IS NULL", arrayOf(token)) == 1) { "Sesi sudah ditutup" }
+            db.setTransactionSuccessful()
+            return SubmissionResult(id, score, correct, questions.size)
+        } finally { db.endTransaction() }
     }
     fun listSubmissions(examId: Long): List<SubmissionRecord> {
         val result = mutableListOf<SubmissionRecord>()
