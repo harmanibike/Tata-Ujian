@@ -197,6 +197,7 @@ private fun TataUjianScreen(
     loadSharedAssignments: (Long) -> List<ExamDatabase.SessionAssignment>,
     startSharedSession: (Long) -> Unit
 ) {
+    var page by remember { mutableStateOf("home") }
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Server belum dijalankan") }
     var ip by remember { mutableStateOf("IP belum tersedia") }
@@ -253,6 +254,7 @@ private fun TataUjianScreen(
                         Text("Kelola ujian dari HP admin. Peserta menggunakan browser di Wi-Fi yang sama.", color = MaterialTheme.colorScheme.onPrimary)
                     }
                 }
+                if (page == "home") {
                 Text("Server lokal", style = MaterialTheme.typography.titleLarge)
                 Card {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -266,6 +268,50 @@ private fun TataUjianScreen(
                         } else Button(onClick={ status=onStart(); running=false }, modifier=Modifier.fillMaxWidth()) { Text("Mulai Server") }
                     }
                 }
+                }
+                if (page == "home") {
+                    Text("Menu utama", style = MaterialTheme.typography.titleLarge)
+                    Text("Pilih pekerjaan yang ingin dilakukan.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Card(onClick = { page = "create" }) {
+                        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.School, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Buat Ujian Baru", style = MaterialTheme.typography.titleMedium)
+                                Text("Buat satu ujian untuk satu mata pelajaran.", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("›", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Card(onClick = { page = "shared" }) {
+                        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Wifi, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Ujian Bersama", style = MaterialTheme.typography.titleMedium)
+                                Text("Satu sesi untuk banyak siswa dan mata pelajaran berbeda.", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("›", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Card(onClick = { refreshExams(); page = "list" }) {
+                        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.School, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Daftar Ujian", style = MaterialTheme.typography.titleMedium)
+                                Text("${exams.size} ujian tersimpan • kelola soal, publikasi, dan nilai.", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("›", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+                if (page != "home") {
+                    OutlinedButton(onClick = { page = "home"; selectedExam = null; resultsExam = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text("← Kembali ke Dashboard")
+                    }
+                }
+                if (page == "create") {
                 Text("Buat ujian baru", style = MaterialTheme.typography.titleLarge)
                 Card {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -286,6 +332,8 @@ private fun TataUjianScreen(
                         },enabled=title.isNotBlank() && code.length in 4..12 && (duration.toIntOrNull()?:0) in 1..600,modifier=Modifier.fillMaxWidth()){Text("Simpan Ujian")}
                     }
                 }
+                }
+                if (page == "shared") {
                 Text("Ujian bersama multi-mata-pelajaran", style = MaterialTheme.typography.titleLarge)
                 Card {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -330,6 +378,8 @@ private fun TataUjianScreen(
                         if(sharedSessions.isEmpty()) Text("Belum ada sesi bersama.")
                     }
                 }
+                }
+                if (page == "list") {
                 Text("Daftar ujian (${exams.size})", style = MaterialTheme.typography.titleLarge)
                 exams.forEach { exam ->
                     Card {
@@ -345,6 +395,7 @@ private fun TataUjianScreen(
                             }
                         }
                     }
+                }
                 }
                 if (resultsExam != null) {
                     val resultExam = exams.firstOrNull { it.id == resultsExam }
