@@ -144,6 +144,18 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         writableDatabase.insertOrThrow("exam_attempts", null, values)
         return token to now
     }
+    fun startAttemptAt(examId: Long, studentName: String, startedAt: Long, durationMinutes: Int): Pair<String, Long> {
+        val now = System.currentTimeMillis()
+        val expiresAt = startedAt + durationMinutes * 60_000L
+        require(now <= expiresAt) { "Waktu ujian untuk sesi ini telah habis" }
+        val token = UUID.randomUUID().toString()
+        val values = ContentValues().apply {
+            put("token", token); put("exam_id", examId); put("student_name", studentName.trim())
+            put("started_at", startedAt); put("expires_at", expiresAt)
+        }
+        writableDatabase.insertOrThrow("exam_attempts", null, values)
+        return token to startedAt
+    }
     fun submitAnswers(token: String, examId: Long, studentName: String, answers: JSONObject): SubmissionResult {
         val db = writableDatabase
         db.beginTransaction()
