@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         "Server berjalan"
     } catch (e: Exception) {
         server = null
-        "Gagal menjalankan server: ${'$'}{e.message ?: "periksa port 8080"}"
+        "Gagal menjalankan server: " + (e.message ?: "periksa port 8080")
     }
     private fun stopLocalServer() { server?.stop(); server = null }
     private fun localIpAddress(): String = try {
@@ -78,7 +78,7 @@ private fun TataUjianScreen(onStart: () -> String, onStop: () -> Unit, getAddres
                         Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (running) {
                             Text("Alamat peserta", style = MaterialTheme.typography.labelLarge)
-                            Text("http://${'$'}ip:8080", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                            Text("http://" + ip + ":8080", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
                             Text("Peserta harus terhubung ke Wi-Fi yang sama.")
                             OutlinedButton(onClick = { onStop(); running = false; status = "Server dihentikan" }, modifier = Modifier.fillMaxWidth()) { Text("Hentikan Server") }
                         } else {
