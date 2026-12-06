@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -66,7 +67,15 @@ class MainActivity : ComponentActivity() {
             .asSequence().flatMap { it.inetAddresses.toList().asSequence() }
             .filterIsInstance<Inet4Address>()
             .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress && it.isSiteLocalAddress }
-        (addressFromNetwork ?: addressFromInterface)?.hostAddress ?: "IP belum tersedia. Sambungkan HP ke Wi-Fi lalu tekan Perbarui IP."
+        @Suppress("DEPRECATION")
+        val wifiIp = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager).connectionInfo.ipAddress
+        val addressFromWifiInfo = if (wifiIp == 0) null else Inet4Address.getByAddress(
+            byteArrayOf((wifiIp and 0xff).toByte(), (wifiIp shr 8 and 0xff).toByte(),
+                (wifiIp shr 16 and 0xff).toByte(), (wifiIp shr 24 and 0xff).toByte())
+        )
+        (addressFromNetwork ?: addressFromInterface ?: addressFromWifiInfo)
+            ?.takeIf { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+            ?.hostAddress ?: "IP belum tersedia. Pastikan Wi-Fi tersambung, bukan hanya data seluler."
     } catch (_: Exception) { "IP belum tersedia. Sambungkan HP ke Wi-Fi lalu tekan Perbarui IP." }
     override fun onDestroy() { database.close(); super.onDestroy() }
 }
