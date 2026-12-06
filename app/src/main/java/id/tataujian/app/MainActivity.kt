@@ -328,7 +328,7 @@ private fun TataUjianScreen(
                         ExposedDropdownMenuBox(expanded=subjectExpanded,onExpandedChange={subjectExpanded=it}) {
                             OutlinedTextField(value=subject,onValueChange={subject=it;subjectExpanded=true},label={Text("Pilih mata pelajaran")},singleLine=true,modifier=Modifier.menuAnchor().fillMaxWidth(),trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(expanded=subjectExpanded)})
                             ExposedDropdownMenu(expanded=subjectExpanded,onDismissRequest={subjectExpanded=false}) {
-                                subjects.filter { it.contains(subject,ignoreCase=true) || subject.isBlank() }.forEach { item ->
+                                subjects.forEach { item ->
                                     DropdownMenuItem(text={Text(item)},onClick={subject=item;subjectExpanded=false})
                                 }
                             }
