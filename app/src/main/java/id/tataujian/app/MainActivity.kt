@@ -47,7 +47,12 @@ class MainActivity : ComponentActivity() {
                 loadResults = { id -> database.listSubmissions(id) },
                 loadSubmissionDetails = { id -> database.submissionDetails(id) },
                 exportStudentPdf = { exam, student, details, minimum -> exportPdf("Laporan_\${student.studentName}", buildStudentReport(exam, student, details, minimum)) },
-                exportSummaryPdf = { exam, rows, minimum -> exportPdf("Rekap_\${exam.title}", buildSummaryReport(exam, rows, minimum)) }
+                exportSummaryPdf = { exam, rows, minimum -> exportPdf("Rekap_${exam.title}", buildSummaryReport(exam, rows, minimum)) },
+                loadSharedSessions = { database.listSharedSessions() },
+                createSharedSession = { t, code -> database.createSharedSession(t, code) },
+                assignSharedStudent = { sessionId, name, examId -> database.assignStudent(sessionId, name, examId) },
+                loadSharedAssignments = { id -> database.listSessionAssignments(id) },
+                startSharedSession = { id -> database.startSharedSession(id) }
             )
         }
     }
@@ -185,7 +190,12 @@ private fun TataUjianScreen(
     loadResults: (Long) -> List<SubmissionRecord>,
     loadSubmissionDetails: (Long) -> List<SubmissionAnswerDetail>,
     exportStudentPdf: (ExamRecord, SubmissionRecord, List<SubmissionAnswerDetail>, Int) -> String,
-    exportSummaryPdf: (ExamRecord, List<SubmissionRecord>, Int) -> String
+    exportSummaryPdf: (ExamRecord, List<SubmissionRecord>, Int) -> String,
+    loadSharedSessions: () -> List<ExamDatabase.SharedSession>,
+    createSharedSession: (String,String) -> Long,
+    assignSharedStudent: (Long,String,Long) -> Unit,
+    loadSharedAssignments: (Long) -> List<ExamDatabase.SessionAssignment>,
+    startSharedSession: (Long) -> Unit
 ) {
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Server belum dijalankan") }
@@ -212,9 +222,17 @@ private fun TataUjianScreen(
     var selectedSubmission by remember { mutableStateOf<Long?>(null) }
     var reportDetails by remember { mutableStateOf(emptyList<SubmissionAnswerDetail>()) }
     var passingScore by remember { mutableStateOf("75") }
+    var sharedSessions by remember { mutableStateOf(emptyList<ExamDatabase.SharedSession>()) }
+    var sharedTitle by remember { mutableStateOf("") }
+    var sharedCode by remember { mutableStateOf("") }
+    var selectedSharedSession by remember { mutableStateOf<Long?>(null) }
+    var assignedStudentName by remember { mutableStateOf("") }
+    var assignedExamId by remember { mutableStateOf<Long?>(null) }
+    var sharedAssignments by remember { mutableStateOf(emptyList<ExamDatabase.SessionAssignment>()) }
     fun refreshExams() { exams = loadExams() }
     LaunchedEffect(Unit) {
         refreshExams()
+        sharedSessions = loadSharedSessions()
         while (true) {
             val state = getServerState()
             running = state.first
@@ -266,6 +284,50 @@ private fun TataUjianScreen(
                             try { createExam(title,subject,code,duration.toInt()); message="Ujian berhasil dibuat."; title="";subject="Matematika";code="";duration="60";refreshExams() }
                             catch(e:Exception){message=e.message ?: "Tidak dapat membuat ujian."}
                         },enabled=title.isNotBlank() && code.length in 4..12 && (duration.toIntOrNull()?:0) in 1..600,modifier=Modifier.fillMaxWidth()){Text("Simpan Ujian")}
+                    }
+                }
+                Text("Ujian bersama multi-mata-pelajaran", style = MaterialTheme.typography.titleLarge)
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Text("1. Buat sesi bersama", style = MaterialTheme.typography.titleMedium)
+                        OutlinedTextField(sharedTitle,{sharedTitle=it},label={Text("Nama sesi, contoh: Ujian Akhir Semester")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                        OutlinedTextField(sharedCode,{sharedCode=it.filter(Char::isLetterOrDigit).take(12).uppercase()},label={Text("Kode sesi bersama (4-12 karakter)")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                        Button(onClick={
+                            try { createSharedSession(sharedTitle,sharedCode); sharedTitle="";sharedCode="";sharedSessions=loadSharedSessions();message="Sesi bersama berhasil dibuat." }
+                            catch(e:Exception){message=e.message ?: "Gagal membuat sesi"}
+                        },enabled=sharedTitle.isNotBlank() && sharedCode.length in 4..12,modifier=Modifier.fillMaxWidth()){Text("Buat Sesi")}
+                        HorizontalDivider()
+                        Text("2. Pilih sesi untuk mengatur peserta", style = MaterialTheme.typography.titleMedium)
+                        sharedSessions.forEach { shared ->
+                            Card(colors=CardDefaults.cardColors(containerColor=if(selectedSharedSession==shared.id) Color(0xFFEAF1FA) else MaterialTheme.colorScheme.surfaceVariant)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                                    Text(shared.title,style=MaterialTheme.typography.titleMedium)
+                                    Text("Kode: ${shared.accessCode} • Status: ${if(shared.status=="RUNNING") "SUDAH DIMULAI" else "DRAFT"}")
+                                    OutlinedButton(onClick={selectedSharedSession=shared.id;sharedAssignments=loadSharedAssignments(shared.id)},enabled=shared.status=="DRAFT",modifier=Modifier.fillMaxWidth()){Text("Atur peserta dan mapel")}
+                                    if(selectedSharedSession==shared.id) {
+                                        Text("3. Tugaskan mata pelajaran setiap siswa",style=MaterialTheme.typography.titleSmall)
+                                        OutlinedTextField(assignedStudentName,{assignedStudentName=it},label={Text("Nama siswa")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                                        exams.filter { it.isPublished && countQuestions(it.id)>0 }.forEach { e ->
+                                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                                RadioButton(selected=assignedExamId==e.id,onClick={assignedExamId=e.id})
+                                                Column { Text(e.subject); Text(e.title,style=MaterialTheme.typography.bodySmall) }
+                                            }
+                                        }
+                                        Button(onClick={
+                                            try { assignSharedStudent(shared.id,assignedStudentName,assignedExamId!!);assignedStudentName="";sharedAssignments=loadSharedAssignments(shared.id);message="Penugasan siswa berhasil disimpan." }
+                                            catch(e:Exception){message=e.message ?: "Gagal menyimpan penugasan"}
+                                        },enabled=assignedStudentName.trim().length>=2 && assignedExamId!=null,modifier=Modifier.fillMaxWidth()){Text("Simpan Penugasan Siswa")}
+                                        Text("Daftar penugasan (${sharedAssignments.size})",style=MaterialTheme.typography.titleSmall)
+                                        sharedAssignments.forEach { a -> Text("• ${a.studentName} — ${a.subject} (${a.examTitle})") }
+                                        Button(onClick={
+                                            try { startSharedSession(shared.id);sharedSessions=loadSharedSessions();message="Sesi dimulai. Semua peserta dapat masuk dengan nama dan kode sesi." }
+                                            catch(e:Exception){message=e.message ?: "Gagal memulai sesi"}
+                                        },enabled=sharedAssignments.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text("MULAI UJIAN SERENTAK")}
+                                    }
+                                }
+                            }
+                        }
+                        if(sharedSessions.isEmpty()) Text("Belum ada sesi bersama.")
                     }
                 }
                 Text("Daftar ujian (${exams.size})", style = MaterialTheme.typography.titleLarge)
