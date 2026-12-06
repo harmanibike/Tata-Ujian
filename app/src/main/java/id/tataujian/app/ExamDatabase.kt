@@ -13,7 +13,7 @@ data class SubmissionResult(val id: Long, val score: Int, val correct: Int, val 
 data class SubmissionRecord(val id: Long, val examId: Long, val studentName: String, val correct: Int, val total: Int, val score: Int, val submittedAt: Long)
 data class SubmissionAnswerDetail(val number: Int, val question: String, val selectedKey: String, val selectedText: String, val correctKey: String, val correctText: String, val isCorrect: Boolean)
 
-class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 5) {
+class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 6) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE exams (
             id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT NOT NULL DEFAULT 'Umum', access_code TEXT NOT NULL UNIQUE,
@@ -22,6 +22,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         createQuestionsTable(db)
         createSubmissionsTable(db)
         createAttemptsTable(db)
+        createSharedSessionTables(db)
     }
     private fun createQuestionsTable(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS questions (
@@ -49,6 +50,57 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         if (oldVersion < 3) createSubmissionsTable(db)
         if (oldVersion < 4) createAttemptsTable(db)
         if (oldVersion < 5) db.execSQL("ALTER TABLE exams ADD COLUMN subject TEXT NOT NULL DEFAULT 'Umum'")
+        if (oldVersion < 6) createSharedSessionTables(db)
+    }
+    private fun createSharedSessionTables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS shared_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, access_code TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'DRAFT', started_at INTEGER, created_at INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS session_assignments (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL, student_name TEXT NOT NULL, exam_id INTEGER NOT NULL, UNIQUE(session_id, student_name), FOREIGN KEY(session_id) REFERENCES shared_sessions(id) ON DELETE CASCADE, FOREIGN KEY(exam_id) REFERENCES exams(id) ON DELETE CASCADE)")
+    }
+    data class SharedSession(val id: Long, val title: String, val accessCode: String, val status: String, val startedAt: Long?)
+    data class SessionAssignment(val id: Long, val studentName: String, val examId: Long, val examTitle: String, val subject: String)
+    fun createSharedSession(title: String, accessCode: String): Long {
+        require(title.isNotBlank()) { "Nama sesi wajib diisi" }
+        require(accessCode.matches(Regex("[A-Za-z0-9]{4,12}"))) { "Kode sesi harus 4-12 karakter" }
+        return writableDatabase.insertOrThrow("shared_sessions", null, ContentValues().apply {
+            put("title", title.trim()); put("access_code", accessCode.uppercase()); put("created_at", System.currentTimeMillis())
+        })
+    }
+    fun assignStudent(sessionId: Long, studentName: String, examId: Long) {
+        require(studentName.trim().length in 2..60) { "Nama siswa harus 2-60 karakter" }
+        require(listExams().any { it.id == examId && it.isPublished && listQuestions(it.id).isNotEmpty() }) { "Pilih ujian yang sudah dipublikasikan dan memiliki soal" }
+        val session = getSharedSession(sessionId) ?: throw IllegalArgumentException("Sesi tidak ditemukan")
+        require(session.status == "DRAFT") { "Penugasan tidak dapat diubah setelah sesi dimulai" }
+        writableDatabase.insertWithOnConflict("session_assignments", null, ContentValues().apply {
+            put("session_id", sessionId); put("student_name", studentName.trim()); put("exam_id", examId)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+    fun listSharedSessions(): List<SharedSession> {
+        val out = mutableListOf<SharedSession>()
+        readableDatabase.query("shared_sessions", arrayOf("id","title","access_code","status","started_at"), null,null,null,null,"id DESC").use { c ->
+            while(c.moveToNext()) out += SharedSession(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),if(c.isNull(4)) null else c.getLong(4))
+        }
+        return out
+    }
+    fun getSharedSession(id: Long): SharedSession? = listSharedSessions().firstOrNull { it.id == id }
+    fun listSessionAssignments(sessionId: Long): List<SessionAssignment> {
+        val out = mutableListOf<SessionAssignment>()
+        readableDatabase.rawQuery("SELECT a.id,a.student_name,a.exam_id,e.title,e.subject FROM session_assignments a JOIN exams e ON e.id=a.exam_id WHERE a.session_id=? ORDER BY a.student_name COLLATE NOCASE", arrayOf(sessionId.toString())).use { c ->
+            while(c.moveToNext()) out += SessionAssignment(c.getLong(0),c.getString(1),c.getLong(2),c.getString(3),c.getString(4))
+        }
+        return out
+    }
+    fun startSharedSession(sessionId: Long) {
+        val assignments = listSessionAssignments(sessionId)
+        require(assignments.isNotEmpty()) { "Tambahkan peserta dan mata pelajarannya terlebih dahulu" }
+        require(assignments.all { a -> listQuestions(a.examId).isNotEmpty() }) { "Ada ujian yang belum memiliki soal" }
+        val values = ContentValues().apply { put("status", "RUNNING"); put("started_at", System.currentTimeMillis()) }
+        require(writableDatabase.update("shared_sessions", values, "id=? AND status='DRAFT'", arrayOf(sessionId.toString())) == 1) { "Sesi sudah dimulai atau tidak ditemukan" }
+    }
+    fun assignedExam(sessionCode: String, studentName: String): Pair<SharedSession, ExamRecord>? {
+        val session = listSharedSessions().firstOrNull { it.accessCode.equals(sessionCode.trim(), true) && it.status == "RUNNING" } ?: return null
+        val assignment = listSessionAssignments(session.id).firstOrNull { it.studentName.equals(studentName.trim(), true) } ?: return null
+        val exam = listExams().firstOrNull { it.id == assignment.examId && it.isPublished } ?: return null
+        return session to exam
     }
     fun createExam(title: String, subject: String, accessCode: String, durationMinutes: Int): Long {
         require(title.isNotBlank()) { "Judul ujian wajib diisi" }
