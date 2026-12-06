@@ -153,7 +153,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
             exam={...data,name};$('sessionCard').hidden=true;$('listCard').hidden=true;$('examCard').hidden=false;
             $('examTitle').textContent=data.subject+' • '+data.title;
             $('questions').innerHTML=data.questions.map((q,i)=>'<div class="question"><strong>'+(i+1)+'. '+esc(q.question)+'</strong>'+q.options.map((o,j)=>'<label class="option"><input type="radio" name="q'+q.id+'" value="'+String.fromCharCode(65+j)+'"> '+String.fromCharCode(65+j)+'. '+esc(o)+'</label>').join('')+'</div>').join('');
-            seconds=Math.max(0,Math.ceil((data.startedAt+data.durationMinutes*60000-Date.now())/1000));updateTimer();
+            const clockOffset=data.serverNow-Date.now();seconds=Math.max(0,Math.ceil((data.startedAt+data.durationMinutes*60000-(Date.now()+clockOffset))/1000));updateTimer();
             timerId=setInterval(()=>{seconds--;updateTimer();if(seconds<=0)submitExam();},1000);
           }catch(e){$('sessionError').textContent=e.message;}
         }
