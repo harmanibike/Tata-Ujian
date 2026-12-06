@@ -1,9 +1,26 @@
 package id.tataujian.app
 
+import android.content.Context
 import fi.iki.elonen.NanoHTTPD
+import org.json.JSONArray
+import org.json.JSONObject
 
-class LocalExamServer : NanoHTTPD(8080) {
+class LocalExamServer(context: Context) : NanoHTTPD(8080) {
+    private val database = ExamDatabase(context.applicationContext)
+
     override fun serve(session: IHTTPSession): Response {
+        if (session.uri == "/api/exams" && session.method == Method.GET) {
+            val exams = JSONArray()
+            database.listExams().forEach { exam ->
+                exams.put(JSONObject().apply {
+                    put("id", exam.id)
+                    put("title", exam.title)
+                    put("durationMinutes", exam.durationMinutes)
+                    put("published", exam.isPublished)
+                })
+            }
+            return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", exams.toString())
+        }
         if (session.uri == "/health") {
             return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", "{\"status\":\"ok\",\"app\":\"Tata Ujian\"}")
         }
