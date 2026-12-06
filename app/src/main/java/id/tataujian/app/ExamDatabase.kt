@@ -11,6 +11,7 @@ data class ExamRecord(val id: Long, val title: String, val subject: String, val 
 data class QuestionRecord(val id: Long, val examId: Long, val question: String, val optionA: String, val optionB: String, val optionC: String, val optionD: String, val correctAnswer: String)
 data class SubmissionResult(val id: Long, val score: Int, val correct: Int, val total: Int)
 data class SubmissionRecord(val id: Long, val examId: Long, val studentName: String, val correct: Int, val total: Int, val score: Int, val submittedAt: Long)
+data class SubmissionAnswerDetail(val number: Int, val question: String, val selectedKey: String, val selectedText: String, val correctKey: String, val correctText: String, val isCorrect: Boolean)
 
 class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 5) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -130,6 +131,24 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
             )
         }
         return result
+    }
+    fun submissionDetails(submissionId: Long): List<SubmissionAnswerDetail> {
+        val submissionAnswers = readableDatabase.query("submissions", arrayOf("exam_id", "answers"),
+            "id = ?", arrayOf(submissionId.toString()), null, null, null).use { c ->
+            if (!c.moveToFirst()) return emptyList()
+            c.getLong(0) to JSONObject(c.getString(1))
+        }
+        return listQuestions(submissionAnswers.first).mapIndexed { index, q ->
+            val selected = submissionAnswers.second.optString(q.id.toString(), "")
+            val selectedText = when (selected.uppercase()) {
+                "A" -> q.optionA; "B" -> q.optionB; "C" -> q.optionC; "D" -> q.optionD
+                else -> "Tidak dijawab"
+            }
+            val correctText = when (q.correctAnswer) {
+                "A" -> q.optionA; "B" -> q.optionB; "C" -> q.optionC; else -> q.optionD
+            }
+            SubmissionAnswerDetail(index + 1, q.question, selected, selectedText, q.correctAnswer, correctText, selected.uppercase() == q.correctAnswer)
+        }
     }
     fun setPublished(id: Long, published: Boolean) {
         val values = ContentValues().apply { put("is_published", if (published) 1 else 0) }
