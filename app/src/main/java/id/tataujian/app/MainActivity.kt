@@ -2,6 +2,8 @@ package id.tataujian.app
 
 import android.os.Bundle
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -43,10 +45,29 @@ class MainActivity : ComponentActivity() {
     } catch (e: Exception) { "Gagal menjalankan server: " + (e.message ?: "periksa izin aplikasi") }
     private fun stopLocalServer() { startService(Intent(this, LocalExamService::class.java).setAction(LocalExamService.ACTION_STOP)) }
     private fun localIpAddress(): String = try {
-        NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
-            .filterIsInstance<Inet4Address>().firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
-            ?.hostAddress ?: "IP belum tersedia"
-    } catch (_: Exception) { "IP belum tersedia" }
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val wifiNetworks = connectivity.allNetworks.filter { network ->
+            connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }
+        val activeNetwork = connectivity.activeNetwork
+        val orderedNetworks = (wifiNetworks + listOfNotNull(activeNetwork)).distinct()
+        val addressFromNetwork = orderedNetworks.asSequence()
+            .flatMap { network -> connectivity.getLinkProperties(network)?.linkAddresses.orEmpty().asSequence() }
+            .mapNotNull { it.address as? Inet4Address }
+            .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress && it.isSiteLocalAddress }
+        val addressFromInterface = NetworkInterface.getNetworkInterfaces().toList()
+            .sortedBy { iface ->
+                when {
+                    iface.name.startsWith("wlan") || iface.name.startsWith("ap") -> 0
+                    iface.name.startsWith("eth") -> 1
+                    else -> 2
+                }
+            }
+            .asSequence().flatMap { it.inetAddresses.toList().asSequence() }
+            .filterIsInstance<Inet4Address>()
+            .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress && it.isSiteLocalAddress }
+        (addressFromNetwork ?: addressFromInterface)?.hostAddress ?: "IP belum tersedia. Sambungkan HP ke Wi-Fi lalu tekan Perbarui IP."
+    } catch (_: Exception) { "IP belum tersedia. Sambungkan HP ke Wi-Fi lalu tekan Perbarui IP." }
     override fun onDestroy() { database.close(); super.onDestroy() }
 }
 
@@ -103,7 +124,8 @@ private fun TataUjianScreen(
                         Text(status)
                         if (running) {
                             Text("Alamat peserta", style = MaterialTheme.typography.labelLarge)
-                            Text("http://$ip:8080", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                            Text(if (ip.startsWith("IP belum tersedia")) ip else "http://$ip:8080", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                            OutlinedButton(onClick = { ip=getAddress() }, modifier=Modifier.fillMaxWidth()) { Text("Perbarui IP") }
                             OutlinedButton(onClick = { onStop(); running=false; status="Server dihentikan" }, modifier=Modifier.fillMaxWidth()) { Text("Hentikan Server") }
                         } else Button(onClick={ status=onStart(); running=status=="Server berjalan"; ip=getAddress() }, modifier=Modifier.fillMaxWidth()) { Text("Mulai Server") }
                     }
