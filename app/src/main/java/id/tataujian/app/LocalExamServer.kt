@@ -28,6 +28,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 val exam = database.publishedExam(examId, code) ?: throw IllegalArgumentException("Kode ujian salah atau ujian tidak tersedia")
                 val questions = database.listQuestions(exam.id)
                 require(questions.isNotEmpty()) { "Ujian belum memiliki soal" }
+                val attempt = database.startAttempt(exam.id, name, exam.durationMinutes)
                 val items = JSONArray()
                 questions.forEach { q ->
                     items.put(JSONObject().apply {
@@ -36,7 +37,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                     })
                 }
                 json(Response.Status.OK, JSONObject().put("examId", exam.id).put("title", exam.title)
-                    .put("durationMinutes", exam.durationMinutes).put("questions", items))
+                    .put("durationMinutes", exam.durationMinutes).put("attemptToken", attempt.first).put("startedAt", attempt.second).put("questions", items))
             } catch (e: Exception) {
                 json(Response.Status.BAD_REQUEST, JSONObject().put("error", e.message ?: "Tidak dapat memulai ujian"))
             }
@@ -46,11 +47,11 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 val body = readBody(session)
                 val examId = body.optLong("examId")
                 val name = body.optString("name").trim()
-                val code = body.optString("code").trim()
+                val token = body.optString("attemptToken").trim()
                 require(name.length in 2..60) { "Nama peserta tidak valid" }
-                require(database.publishedExam(examId, code) != null) { "Kode ujian tidak valid" }
+                require(token.length == 36) { "Token sesi tidak valid" }
                 val answers = body.optJSONObject("answers") ?: JSONObject()
-                val result = database.submitAnswers(examId, name, answers)
+                val result = database.submitAnswers(token, examId, name, answers)
                 json(Response.Status.OK, JSONObject().put("submissionId", result.id).put("score", result.score)
                     .put("correct", result.correct).put("total", result.total))
             } catch (e: Exception) {
@@ -115,7 +116,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
         async function submitExam(){
           if(!exam||submitted)return;submitted=true;clearInterval(timerId);
           const answers={};exam.questions.forEach(q=>{const a=document.querySelector('input[name="q'+q.id+'"]:checked');if(a)answers[q.id]=a.value;});
-          try{const r=await fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({examId:exam.examId,name:exam.name,code:exam.code,answers})});const data=await r.json();if(!r.ok)throw Error(data.error||'Pengiriman gagal');
+          try{const r=await fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({examId:exam.examId,name:exam.name,attemptToken:exam.attemptToken,answers})});const data=await r.json();if(!r.ok)throw Error(data.error||'Pengiriman gagal');
             $('examCard').hidden=true;$('resultCard').hidden=false;$('result').innerHTML='<h2>Nilai: '+data.score+'</h2><p>Jawaban benar: '+data.correct+' dari '+data.total+' soal.</p><p class="muted">Jawaban berhasil disimpan di perangkat pengawas.</p>';
           }catch(e){submitted=false;$('timer').textContent=e.message;}
         }
