@@ -183,7 +183,9 @@ private fun TataUjianScreen(
     createQuestion: (Long,String,String,String,String,String,String) -> Long,
     countQuestions: (Long) -> Int,
     loadResults: (Long) -> List<SubmissionRecord>,
-    loadSubmissionDetails: (Long) -> List<SubmissionAnswerDetail>
+    loadSubmissionDetails: (Long) -> List<SubmissionAnswerDetail>,
+    exportStudentPdf: (ExamRecord, SubmissionRecord, List<SubmissionAnswerDetail>, Int) -> String,
+    exportSummaryPdf: (ExamRecord, List<SubmissionRecord>, Int) -> String
 ) {
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Server belum dijalankan") }
