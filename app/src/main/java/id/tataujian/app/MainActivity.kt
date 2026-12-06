@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
@@ -208,6 +209,11 @@ private fun TataUjianScreen(
     var code by remember { mutableStateOf("") }
     var duration by remember { mutableStateOf("60") }
     var message by remember { mutableStateOf("") }
+    var messageIsError by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(message) {
+        if (message.isNotBlank()) snackbarHostState.showSnackbar(message)
+    }
     var exams by remember { mutableStateOf(emptyList<ExamRecord>()) }
     var selectedExam by remember { mutableStateOf<Long?>(null) }
     var question by remember { mutableStateOf("") }
@@ -244,7 +250,10 @@ private fun TataUjianScreen(
     }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF173F75))) {
-        Scaffold(topBar = { TopAppBar(title = { Text("Tata Ujian") }) }) { padding ->
+        Scaffold(topBar = { TopAppBar(title = { Text("Tata Ujian") }) }, snackbarHost = { SnackbarHost(hostState = snackbarHostState) { data ->
+            val failed = data.visuals.message.contains("gagal", true) || data.visuals.message.contains("tidak dapat", true) || data.visuals.message.contains("belum", true) || data.visuals.message.contains("error", true)
+            Snackbar(snackbarData = data, containerColor = if (failed) MaterialTheme.colorScheme.errorContainer else Color(0xFF176B43), contentColor = if (failed) MaterialTheme.colorScheme.onErrorContainer else Color.White)
+        } }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)) {
                     Column(Modifier.fillMaxWidth().padding(22.dp)) {
@@ -493,7 +502,7 @@ private fun TataUjianScreen(
                         }
                     }
                 }
-                if(message.isNotBlank()) Text(message,color=MaterialTheme.colorScheme.primary)
+
             }
         }
     }
