@@ -31,7 +31,8 @@ class MainActivity : ComponentActivity() {
                 createExam = { t,c,d -> database.createExam(t,c,d) },
                 publishExam = { id,p -> database.setPublished(id,p) },
                 createQuestion = { id,q,a,b,c,d,key -> database.createQuestion(id,q,a,b,c,d,key) },
-                countQuestions = { id -> database.listQuestions(id).size }
+                countQuestions = { id -> database.listQuestions(id).size },
+                loadResults = { id -> database.listSubmissions(id) }
             )
         }
     }
@@ -55,7 +56,8 @@ private fun TataUjianScreen(
     loadExams: () -> List<ExamRecord>, createExam: (String,String,Int) -> Long,
     publishExam: (Long,Boolean) -> Unit,
     createQuestion: (Long,String,String,String,String,String,String) -> Long,
-    countQuestions: (Long) -> Int
+    countQuestions: (Long) -> Int,
+    loadResults: (Long) -> List<SubmissionRecord>
 ) {
     var running by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Server belum dijalankan") }
@@ -72,6 +74,8 @@ private fun TataUjianScreen(
     var optionC by remember { mutableStateOf("") }
     var optionD by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("A") }
+    var resultsExam by remember { mutableStateOf<Long?>(null) }
+    var results by remember { mutableStateOf(emptyList<SubmissionRecord>()) }
     fun refreshExams() { exams = loadExams() }
     LaunchedEffect(Unit) { refreshExams() }
 
@@ -120,7 +124,28 @@ private fun TataUjianScreen(
                             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick={selectedExam=exam.id},modifier=Modifier.weight(1f)){Text("Kelola Soal")}
                                 OutlinedButton(onClick={publishExam(exam.id,!exam.isPublished);refreshExams()},modifier=Modifier.weight(1f)){Text(if(exam.isPublished)"Tarik publikasi" else "Publikasikan")}
+                                OutlinedButton(onClick={resultsExam=exam.id;results=loadResults(exam.id)},modifier=Modifier.weight(1f)){Text("Nilai")}
                             }
+                        }
+                    }
+                }
+                if (resultsExam != null) {
+                    val resultExam = exams.firstOrNull { it.id == resultsExam }
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Rekap nilai: ${resultExam?.title ?: ""}", style = MaterialTheme.typography.titleLarge)
+                            if (results.isEmpty()) Text("Belum ada peserta yang mengirim jawaban.")
+                            results.forEach { item ->
+                                HorizontalDivider()
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(item.studentName, style = MaterialTheme.typography.titleMedium)
+                                        Text("Benar ${item.correct}/${item.total}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text("${item.score}", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                            TextButton(onClick={resultsExam=null;results=emptyList()},modifier=Modifier.fillMaxWidth()){Text("Tutup rekap")}
                         }
                     }
                 }
