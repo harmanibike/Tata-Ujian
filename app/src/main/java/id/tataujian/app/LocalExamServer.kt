@@ -28,7 +28,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 val exam = database.publishedExam(examId, code) ?: throw IllegalArgumentException("Kode ujian salah atau ujian tidak tersedia")
                 val questions = database.listQuestions(exam.id)
                 require(questions.isNotEmpty()) { "Ujian belum memiliki soal" }
-                val attempt = database.startAttempt(exam.id, name, exam.durationMinutes)
+                val attempt = database.startOrResumeDirectAttempt(exam.id, name, exam.durationMinutes)
                 val items = JSONArray()
                 questions.forEach { q ->
                     items.put(JSONObject().apply {
@@ -37,7 +37,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                     })
                 }
                 json(Response.Status.OK, JSONObject().put("examId", exam.id).put("title", exam.title)
-                    .put("durationMinutes", exam.durationMinutes).put("attemptToken", attempt.first).put("startedAt", attempt.second).put("serverNow", System.currentTimeMillis()).put("savedAnswers", database.loadAttemptAnswers(attempt.first, exam.id, name)).put("questions", items))
+                    .put("durationMinutes", exam.durationMinutes).put("attemptToken", attempt.first).put("startedAt", attempt.second).put("expiresAt", attempt.third).put("serverNow", System.currentTimeMillis()).put("savedAnswers", database.loadAttemptAnswers(attempt.first, exam.id, name)).put("questions", items))
             } catch (e: Exception) {
                 json(Response.Status.BAD_REQUEST, JSONObject().put("error", e.message ?: "Tidak dapat memulai ujian"))
             }
