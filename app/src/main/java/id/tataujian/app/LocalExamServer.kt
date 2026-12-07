@@ -37,7 +37,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                     })
                 }
                 json(Response.Status.OK, JSONObject().put("examId", exam.id).put("title", exam.title)
-                    .put("durationMinutes", exam.durationMinutes).put("attemptToken", attempt.first).put("startedAt", attempt.second).put("serverNow", System.currentTimeMillis()).put("questions", items))
+                    .put("durationMinutes", exam.durationMinutes).put("attemptToken", attempt.first).put("startedAt", attempt.second).put("serverNow", System.currentTimeMillis()).put("savedAnswers", database.loadAttemptAnswers(attempt.first, exam.id, name)).put("questions", items))
             } catch (e: Exception) {
                 json(Response.Status.BAD_REQUEST, JSONObject().put("error", e.message ?: "Tidak dapat memulai ujian"))
             }
@@ -83,9 +83,22 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 }
                 json(Response.Status.OK, JSONObject().put("examId", exam.id).put("title", exam.title)
                     .put("subject", exam.subject).put("durationMinutes", exam.durationMinutes)
-                    .put("attemptToken", attempt.first).put("startedAt", attempt.second).put("serverNow", System.currentTimeMillis()).put("questions", items))
+                    .put("attemptToken", attempt.first).put("startedAt", attempt.second).put("serverNow", System.currentTimeMillis()).put("savedAnswers", database.loadAttemptAnswers(attempt.first, exam.id, name)).put("questions", items))
             } catch (e: Exception) {
                 json(Response.Status.BAD_REQUEST, JSONObject().put("error", e.message ?: "Tidak dapat masuk sesi bersama"))
+            }
+        }
+        if (session.uri == "/api/save-answer" && session.method == Method.POST) {
+            return try {
+                val body = readBody(session)
+                val examId = body.optLong("examId")
+                val name = body.optString("name").trim()
+                val token = body.optString("attemptToken").trim()
+                require(token.length == 36) { "Token sesi tidak valid" }
+                database.saveAttemptAnswers(token, examId, name, body.optJSONObject("answers") ?: JSONObject())
+                json(Response.Status.OK, JSONObject().put("saved", true).put("savedAt", System.currentTimeMillis()))
+            } catch (e: Exception) {
+                json(Response.Status.BAD_REQUEST, JSONObject().put("error", e.message ?: "Jawaban gagal disimpan"))
             }
         }
         if (session.uri == "/api/submit" && session.method == Method.POST) {
@@ -147,7 +160,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
         .mode{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}.mode button{flex:1;min-width:210px;text-align:left;padding:18px;background:white;color:#173f75;border:1px solid #d8e2ef;box-shadow:0 4px 14px #1020400b}
         .mode strong{display:block;font-size:17px;margin-bottom:7px}.mode span{display:block;font-size:13px;color:#68778d;font-weight:normal;line-height:1.4}
         .exam{border:1px solid #e3e9f2;border-radius:12px;padding:15px;margin-top:12px}
-        .question{border-bottom:1px solid #e8edf4;padding:16px 0}.option{display:block;padding:11px;margin:7px 0;background:#f5f7fb;border-radius:8px;line-height:1.4}
+        .question{border-bottom:1px solid #e8edf4;padding:16px 0;scroll-margin-top:72px}.navigator{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:12px 0 18px}.navq{padding:10px 4px;background:#edf1f7;color:#33445c}.navq.done{background:#dff4e7;color:#176b43}.navq.current{outline:3px solid #2463a5}.saveState{font-size:12px;color:#68778d;margin:8px 0}.option{display:block;padding:11px;margin:7px 0;background:#f5f7fb;border-radius:8px;line-height:1.4}
         .option input{width:auto;margin:0 8px 0 0}.timer{position:sticky;top:8px;z-index:2;background:#fff3d8;color:#805500;padding:12px;border-radius:10px;font-weight:bold}
         .correct{border-left:4px solid #16834a;padding:10px;background:#effaf3;border-radius:8px;margin:10px 0}
         .wrong{border-left:4px solid #c43c3c;padding:10px;background:#fff1f1;border-radius:8px;margin:10px 0}
@@ -173,7 +186,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
           <button class="full" onclick="startExam()">Mulai Ujian</button><p class="muted" id="loginError"></p>
         </section>
         <section class="card" id="examCard" hidden><div class="timer" id="timer">Sisa waktu: --:--</div><div id="timeWarning" hidden style="margin-top:8px;padding:12px;border-radius:9px;background:#fff0cf;color:#805500;font-weight:bold">⚠️ Waktu ujian tersisa 3 menit!</div><h2 id="examTitle" style="margin-top:16px"></h2>
-          <div id="questions"></div><button class="full" onclick="submitExam()">Kirim Jawaban</button><p class="muted">Periksa jawaban sebelum dikirim. Setelah dikirim, ujian tidak dapat diulang.</p>
+          <div id="questionNav" class="navigator"></div><div id="saveState" class="saveState">Jawaban tersimpan otomatis ke server.</div><div id="questions"></div><button class="full" onclick="submitExam()">Kirim Jawaban</button><p class="muted">Periksa jawaban sebelum dikirim. Setelah dikirim, ujian tidak dapat diulang.</p>
         </section>
         <section class="card" id="resultCard" hidden><h2>Ujian Selesai</h2><div id="result"></div>
           <button class="full" id="downloadBtn" onclick="downloadReport()">⬇ Unduh Hasil & Pembahasan</button>
@@ -182,7 +195,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
         </section>
         </main>
         <script>
-        let selected=null,exam=null,seconds=0,timerId=null,submitted=false,reviewData=null,resultData=null,warningShown=false;
+        let selected=null,exam=null,seconds=0,timerId=null,submitted=false,reviewData=null,resultData=null,warningShown=false,saveTimer=null,saveBusy=false;
         const $=id=>document.getElementById(id);
         function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
         function escAttr(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
@@ -198,9 +211,16 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
         function choose(id,title){selected=id;$('loginTitle').textContent=title;$('directCard').hidden=true;$('loginCard').hidden=false;}
         function draftKey(){return exam?'tata-ujian-draft-'+exam.attemptToken:'';}
         function saveDraft(){if(!exam)return;const a={};exam.questions.forEach(q=>{const v=document.querySelector('input[name="q'+q.id+'"]:checked');if(v)a[q.id]=v.value;});try{localStorage.setItem(draftKey(),JSON.stringify(a));}catch(e){}}
+        function collectAnswers(){const a={};if(!exam)return a;exam.questions.forEach(q=>{const v=document.querySelector('input[name="q'+q.id+'"]:checked');if(v)a[q.id]=v.value;});return a;}
+        function paintNavigator(current=-1){const answers=collectAnswers();$('questionNav').innerHTML=exam.questions.map((q,i)=>'<button type="button" class="navq '+(answers[q.id]?'done ':'')+(i===current?'current':'')+'" onclick="goQuestion('+i+')">'+(i+1)+'</button>').join('');}
+        function goQuestion(i){const el=document.querySelectorAll('#questions .question')[i];if(el){el.scrollIntoView({behavior:'smooth',block:'start'});paintNavigator(i);}}
+        function queueServerSave(){saveDraft();$('saveState').textContent='Menyimpan jawaban ke server...';clearTimeout(saveTimer);saveTimer=setTimeout(syncAnswers,350);}
+        async function syncAnswers(){if(!exam||submitted||saveBusy)return;saveBusy=true;try{const r=await fetch('/api/save-answer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({examId:exam.examId,name:exam.name,attemptToken:exam.attemptToken,answers:collectAnswers()})});const d=await r.json();if(!r.ok)throw Error(d.error||'Gagal');$('saveState').textContent='✓ Jawaban tersimpan di server';}catch(e){$('saveState').textContent='Koneksi terganggu. Jawaban sementara tersimpan di perangkat dan akan dicoba lagi.';}finally{saveBusy=false;}}
         function renderQuestions(data){$('questions').innerHTML=data.questions.map((q,i)=>'<div class="question"><strong>'+(i+1)+'. '+esc(q.question)+'</strong>'+q.options.map((o,j)=>'<label class="option"><input type="radio" name="q'+q.id+'" value="'+String.fromCharCode(65+j)+'"> '+String.fromCharCode(65+j)+'. '+esc(o)+'</label>').join('')+'</div>').join('');
-          try{const saved=JSON.parse(localStorage.getItem(draftKey())||'{}');Object.keys(saved).forEach(id=>{const el=document.querySelector('input[name="q'+id+'"][value="'+saved[id]+'"]');if(el)el.checked=true;});}catch(e){}
-          document.querySelectorAll('#questions input[type=radio]').forEach(el=>el.addEventListener('change',saveDraft));
+          const saved=data.savedAnswers||{};Object.keys(saved).forEach(id=>{const el=document.querySelector('input[name="q'+id+'"][value="'+saved[id]+'"]');if(el)el.checked=true;});
+          try{const local=JSON.parse(localStorage.getItem(draftKey())||'{}');Object.keys(local).forEach(id=>{const el=document.querySelector('input[name="q'+id+'"][value="'+local[id]+'"]');if(el&&!saved[id])el.checked=true;});}catch(e){}
+          document.querySelectorAll('#questions input[type=radio]').forEach(el=>el.addEventListener('change',()=>{queueServerSave();paintNavigator();}));
+          paintNavigator();syncAnswers();setInterval(()=>{if(exam&&!submitted)syncAnswers();},12000);
         }
         function beginExam(data,name){exam={...data,name};$('loginCard').hidden=true;$('sharedCard').hidden=true;$('directCard').hidden=true;$('examCard').hidden=false;$('examTitle').textContent=(data.subject?data.subject+' • ':'')+data.title;renderQuestions(data);}
         async function startExam(){
@@ -229,7 +249,9 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
           if(seconds<=180&&seconds>0&&!warningShown){warningShown=true;$('timeWarning').hidden=false;if(navigator.vibrate)navigator.vibrate([250,120,250]);}
         }
         async function submitExam(autoSubmit=false){
-          if(!exam||submitted)return;submitted=true;clearInterval(timerId);
+          if(!exam||submitted)return;
+          if(!autoSubmit){const unanswered=exam.questions.length-Object.keys(collectAnswers()).length;if(!confirm('Kirim jawaban sekarang? '+unanswered+' soal belum dijawab.'))return;}
+          submitted=true;clearInterval(timerId);
           const answers={};exam.questions.forEach(q=>{const a=document.querySelector('input[name="q'+q.id+'"]:checked');if(a)answers[q.id]=a.value;});
           try{
             let r=null,data=null,lastError=null;
@@ -242,7 +264,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
             try{localStorage.removeItem(draftKey());}catch(e){}
             reviewData=data.review||[];resultData=data;$('examCard').hidden=true;$('resultCard').hidden=false;
             $('result').innerHTML='<p><strong>'+esc(data.subject)+' • '+esc(data.examTitle)+'</strong></p><h2>Nilai: '+data.score+'</h2><p>Jawaban benar: '+data.correct+' dari '+data.total+' soal.</p><p class="muted">'+(autoSubmit?'Waktu habis. Jawaban yang sudah diisi berhasil dikirim otomatis.':'Jawaban telah tersimpan.')+' Soal kosong dihitung belum dijawab.</p>'+
-              reviewData.map((q,i)=>{const ok=q.selected===q.correct;return '<div class="'+(ok?'correct':'wrong')+'"><strong>'+(i+1)+'. '+esc(q.question)+'</strong><p>Jawaban Anda: '+(q.selected?esc(q.selected)+'. '+esc(q.options[q.selected.charCodeAt(0)-65]):'Tidak dijawab')+'</p><p>Kunci: '+esc(q.correct)+'. '+esc(q.correctText)+'</p><strong>'+(ok?'BENAR':'SALAH')+'</strong></div>';}).join('');
+              reviewData.map((q,i)=>{const ok=q.selected===q.correct;return '<div class="'+(!q.selected?'wrong':ok?'correct':'wrong')+'"><strong>'+(i+1)+'. '+esc(q.question)+'</strong><p>Jawaban Anda: '+(q.selected?esc(q.selected)+'. '+esc(q.options[q.selected.charCodeAt(0)-65]):'Tidak dijawab')+'</p><p>Kunci: '+esc(q.correct)+'. '+esc(q.correctText)+'</p><strong>'+(!q.selected?'BELUM DIJAWAB':ok?'BENAR':'SALAH')+'</strong></div>';}).join('');
           }catch(e){submitted=false;$('timer').textContent='Pengiriman gagal: '+e.message+'. Jawaban tersimpan di perangkat; tekan Kirim Jawaban untuk mencoba lagi.';}
         }
         function downloadReport(){
