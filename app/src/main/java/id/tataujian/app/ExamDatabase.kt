@@ -8,13 +8,13 @@ import org.json.JSONObject
 import java.util.UUID
 
 data class ExamRecord(val id: Long, val title: String, val subject: String, val accessCode: String, val durationMinutes: Int, val isPublished: Boolean)
-data class QuestionRecord(val id: Long, val examId: Long, val question: String, val optionA: String, val optionB: String, val optionC: String, val optionD: String, val correctAnswer: String)
+data class QuestionRecord(val id: Long, val examId: Long, val question: String, val optionA: String, val optionB: String, val optionC: String, val optionD: String, val correctAnswer: String, val questionType: String = "MCQ", val maxPoints: Int = 1)
 data class SubmissionResult(val id: Long, val score: Int, val correct: Int, val total: Int)
-data class SubmissionRecord(val id: Long, val examId: Long, val studentName: String, val correct: Int, val total: Int, val score: Int, val submittedAt: Long)
-data class SubmissionAnswerDetail(val number: Int, val question: String, val selectedKey: String, val selectedText: String, val correctKey: String, val correctText: String, val isCorrect: Boolean)
+data class SubmissionRecord(val id: Long, val examId: Long, val studentName: String, val correct: Int, val total: Int, val score: Int, val submittedAt: Long, val isGraded: Boolean = true)
+data class SubmissionAnswerDetail(val number: Int, val question: String, val selectedKey: String, val selectedText: String, val correctKey: String, val correctText: String, val isCorrect: Boolean, val questionType: String = "MCQ", val maxPoints: Int = 1, val awardedPoints: Int? = null)
 data class SharedStudentProgress(val studentName: String, val subject: String, val examTitle: String, val status: String, val score: Int?)
 
-class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 10) {
+class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 12) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE exams (
             id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT NOT NULL DEFAULT 'Umum', access_code TEXT NOT NULL UNIQUE,
@@ -30,7 +30,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         db.execSQL("""CREATE TABLE IF NOT EXISTS questions (
             id INTEGER PRIMARY KEY AUTOINCREMENT, exam_id INTEGER NOT NULL,
             question TEXT NOT NULL, option_a TEXT NOT NULL, option_b TEXT NOT NULL,
-            option_c TEXT NOT NULL, option_d TEXT NOT NULL, correct_answer TEXT NOT NULL,
+            option_c TEXT NOT NULL, option_d TEXT NOT NULL, correct_answer TEXT NOT NULL, question_type TEXT NOT NULL DEFAULT 'MCQ', max_points INTEGER NOT NULL DEFAULT 1,
             FOREIGN KEY(exam_id) REFERENCES exams(id) ON DELETE CASCADE
         )""")
     }
@@ -38,7 +38,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         db.execSQL("""CREATE TABLE IF NOT EXISTS submissions (
             id INTEGER PRIMARY KEY AUTOINCREMENT, exam_id INTEGER NOT NULL, student_name TEXT NOT NULL,
             answers TEXT NOT NULL, correct_count INTEGER NOT NULL, total_questions INTEGER NOT NULL,
-            score INTEGER NOT NULL, submitted_at INTEGER NOT NULL
+            score INTEGER NOT NULL, submitted_at INTEGER NOT NULL, grading_json TEXT NOT NULL DEFAULT '{}', is_graded INTEGER NOT NULL DEFAULT 1
         )""")
     }
     private fun createAttemptsTable(db: SQLiteDatabase) {
@@ -57,6 +57,14 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         if (oldVersion < 8) createSharedAttemptLinks(db)
         if (oldVersion < 9) db.execSQL("ALTER TABLE exam_attempts ADD COLUMN answers_json TEXT NOT NULL DEFAULT '{}'")
         if (oldVersion < 10) db.execSQL("ALTER TABLE exam_attempts ADD COLUMN auto_submitted INTEGER NOT NULL DEFAULT 0")
+        if (oldVersion < 11) {
+            db.execSQL("ALTER TABLE questions ADD COLUMN question_type TEXT NOT NULL DEFAULT 'MCQ'")
+            db.execSQL("ALTER TABLE questions ADD COLUMN max_points INTEGER NOT NULL DEFAULT 1")
+        }
+        if (oldVersion < 12) {
+            db.execSQL("ALTER TABLE submissions ADD COLUMN grading_json TEXT NOT NULL DEFAULT '{}'")
+            db.execSQL("ALTER TABLE submissions ADD COLUMN is_graded INTEGER NOT NULL DEFAULT 1")
+        }
     }
     private fun createSharedSessionTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS shared_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, access_code TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'DRAFT', started_at INTEGER, created_at INTEGER NOT NULL)")
@@ -229,18 +237,23 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
-    fun updateQuestion(id: Long, question: String, a: String, b: String, c: String, d: String, correct: String) {
+    fun updateQuestion(id: Long, question: String, a: String, b: String, c: String, d: String, correct: String, questionType: String = "MCQ", maxPoints: Int = 1) {
         val examId = readableDatabase.query("questions", arrayOf("exam_id"), "id=?", arrayOf(id.toString()), null, null, null).use {
             if (!it.moveToFirst()) throw IllegalArgumentException("Soal tidak ditemukan")
             it.getLong(0)
         }
         requireExamEditable(examId)
         require(question.isNotBlank()) { "Pertanyaan wajib diisi" }
-        require(listOf(a,b,c,d).all { it.isNotBlank() }) { "Semua pilihan jawaban wajib diisi" }
-        require(correct in listOf("A","B","C","D")) { "Kunci jawaban tidak valid" }
+        require(questionType in listOf("MCQ","ESSAY")) { "Jenis soal tidak valid" }
+        require(maxPoints in 1..100) { "Nilai maksimal harus 1-100" }
+        if (questionType == "MCQ") {
+            require(listOf(a,b,c,d).all { it.isNotBlank() }) { "Semua pilihan jawaban wajib diisi" }
+            require(correct in listOf("A","B","C","D")) { "Kunci jawaban tidak valid" }
+        }
         val values = ContentValues().apply {
-            put("question", question.trim()); put("option_a", a.trim()); put("option_b", b.trim())
-            put("option_c", c.trim()); put("option_d", d.trim()); put("correct_answer", correct)
+            put("question", question.trim()); put("option_a", if(questionType=="MCQ") a.trim() else ""); put("option_b", if(questionType=="MCQ") b.trim() else "")
+            put("option_c", if(questionType=="MCQ") c.trim() else ""); put("option_d", if(questionType=="MCQ") d.trim() else ""); put("correct_answer", if(questionType=="MCQ") correct else "")
+            put("question_type", questionType); put("max_points", if(questionType=="MCQ") 1 else maxPoints)
         }
         require(writableDatabase.update("questions", values, "id=?", arrayOf(id.toString())) == 1) { "Soal tidak ditemukan" }
     }
@@ -282,23 +295,25 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         return Triple(token, now, expiresAt)
     }
 
-    fun createQuestion(examId: Long, question: String, a: String, b: String, c: String, d: String, correct: String): Long {
+    fun createQuestion(examId: Long, question: String, a: String, b: String, c: String, d: String, correct: String, questionType: String = "MCQ", maxPoints: Int = 1): Long {
         requireExamEditable(examId)
         require(question.isNotBlank()) { "Pertanyaan wajib diisi" }
         require(listOf(a,b,c,d).all { it.isNotBlank() }) { "Semua pilihan jawaban wajib diisi" }
         require(correct in listOf("A","B","C","D")) { "Kunci jawaban tidak valid" }
         val values = ContentValues().apply {
             put("exam_id", examId); put("question", question.trim())
-            put("option_a", a.trim()); put("option_b", b.trim()); put("option_c", c.trim()); put("option_d", d.trim())
-            put("correct_answer", correct)
+            put("option_a", if(questionType=="MCQ") a.trim() else ""); put("option_b", if(questionType=="MCQ") b.trim() else "")
+            put("option_c", if(questionType=="MCQ") c.trim() else ""); put("option_d", if(questionType=="MCQ") d.trim() else "")
+            put("correct_answer", if(questionType=="MCQ") correct else "")
+            put("question_type", questionType); put("max_points", if(questionType=="MCQ") 1 else maxPoints)
         }
         return writableDatabase.insertOrThrow("questions", null, values)
     }
     fun listQuestions(examId: Long): List<QuestionRecord> {
         val result = mutableListOf<QuestionRecord>()
-        readableDatabase.query("questions", arrayOf("id","exam_id","question","option_a","option_b","option_c","option_d","correct_answer"),
+        readableDatabase.query("questions", arrayOf("id","exam_id","question","option_a","option_b","option_c","option_d","correct_answer","question_type","max_points"),
             "exam_id = ?", arrayOf(examId.toString()), null, null, "id ASC").use { c ->
-            while (c.moveToNext()) result += QuestionRecord(c.getLong(0),c.getLong(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5),c.getString(6),c.getString(7))
+            while (c.moveToNext()) result += QuestionRecord(c.getLong(0),c.getLong(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5),c.getString(6),c.getString(7),c.getString(8),c.getInt(9))
         }
         return result
     }
@@ -355,12 +370,18 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
             val questions = listQuestions(examId)
             require(questions.isNotEmpty()) { "Ujian belum memiliki soal" }
             var correct = 0
-            questions.forEach { q -> if (answers.optString(q.id.toString()).uppercase() == q.correctAnswer) correct++ }
-            val score = (correct * 100) / questions.size
+            var objectivePoints = 0
+            questions.filter { it.questionType == "MCQ" }.forEach { q ->
+                if (answers.optString(q.id.toString()).uppercase() == q.correctAnswer) { correct++; objectivePoints += q.maxPoints }
+            }
+            val totalPoints = questions.sumOf { it.maxPoints }.coerceAtLeast(1)
+            val hasEssay = questions.any { it.questionType == "ESSAY" }
+            val score = (objectivePoints * 100) / totalPoints
             val now = System.currentTimeMillis()
             val values = ContentValues().apply {
                 put("exam_id", examId); put("student_name", studentName.trim()); put("answers", answers.toString())
                 put("correct_count", correct); put("total_questions", questions.size); put("score", score); put("submitted_at", now)
+                put("grading_json", "{}"); put("is_graded", if (hasEssay) 0 else 1)
             }
             val id = db.insertOrThrow("submissions", null, values)
             val update = ContentValues().apply { put("submitted_at", now); put("auto_submitted", if (autoSubmitted) 1 else 0) }
@@ -372,30 +393,58 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
     fun listSubmissions(examId: Long): List<SubmissionRecord> {
         val result = mutableListOf<SubmissionRecord>()
         readableDatabase.query("submissions",
-            arrayOf("id","exam_id","student_name","correct_count","total_questions","score","submitted_at"),
+            arrayOf("id","exam_id","student_name","correct_count","total_questions","score","submitted_at","is_graded"),
             "exam_id = ?", arrayOf(examId.toString()), null, null, "submitted_at DESC").use { c ->
             while (c.moveToNext()) result += SubmissionRecord(
-                c.getLong(0), c.getLong(1), c.getString(2), c.getInt(3), c.getInt(4), c.getInt(5), c.getLong(6)
+                c.getLong(0), c.getLong(1), c.getString(2), c.getInt(3), c.getInt(4), c.getInt(5), c.getLong(6), c.getInt(7)==1
             )
         }
         return result
     }
+    fun gradeEssay(submissionId: Long, questionId: Long, awardedPoints: Int) {
+        val db = writableDatabase
+        val submission = db.query("submissions", arrayOf("exam_id","answers","grading_json"), "id=?", arrayOf(submissionId.toString()), null, null, null).use { cur ->
+            if (!cur.moveToFirst()) throw IllegalArgumentException("Hasil ujian tidak ditemukan")
+            Triple(cur.getLong(0), JSONObject(cur.getString(1)), JSONObject(cur.getString(2) ?: "{}"))
+        }
+        val question = listQuestions(submission.first).firstOrNull { it.id == questionId && it.questionType == "ESSAY" }
+            ?: throw IllegalArgumentException("Soal esai tidak ditemukan")
+        require(awardedPoints in 0..question.maxPoints) { "Nilai harus 0 sampai " + question.maxPoints }
+        val grades = submission.third.put(questionId.toString(), awardedPoints)
+        val questions = listQuestions(submission.first)
+        val essayQuestions = questions.filter { it.questionType == "ESSAY" }
+        val fullyGraded = essayQuestions.all { grades.has(it.id.toString()) }
+        var earned = 0
+        questions.forEach { q ->
+            if (q.questionType == "MCQ") {
+                if (submission.second.optString(q.id.toString()).uppercase() == q.correctAnswer) earned += q.maxPoints
+            } else if (grades.has(q.id.toString())) earned += grades.optInt(q.id.toString())
+        }
+        val totalPoints = questions.sumOf { it.maxPoints }.coerceAtLeast(1)
+        val score = (earned * 100) / totalPoints
+        val correct = questions.count { it.questionType == "MCQ" && submission.second.optString(it.id.toString()).uppercase() == it.correctAnswer }
+        db.update("submissions", ContentValues().apply {
+            put("grading_json", grades.toString()); put("is_graded", if (fullyGraded) 1 else 0)
+            put("score", score); put("correct_count", correct)
+        }, "id=?", arrayOf(submissionId.toString()))
+    }
     fun submissionDetails(submissionId: Long): List<SubmissionAnswerDetail> {
-        val submissionAnswers = readableDatabase.query("submissions", arrayOf("exam_id", "answers"),
-            "id = ?", arrayOf(submissionId.toString()), null, null, null).use { c ->
-            if (!c.moveToFirst()) return emptyList()
-            c.getLong(0) to JSONObject(c.getString(1))
+        val submissionAnswers = readableDatabase.query("submissions", arrayOf("exam_id", "answers", "grading_json"),
+            "id = ?", arrayOf(submissionId.toString()), null, null, null).use { cur ->
+            if (!cur.moveToFirst()) return emptyList()
+            Triple(cur.getLong(0), JSONObject(cur.getString(1)), JSONObject(cur.getString(2) ?: "{}"))
         }
         return listQuestions(submissionAnswers.first).mapIndexed { index, q ->
             val selected = submissionAnswers.second.optString(q.id.toString(), "")
-            val selectedText = when (selected.uppercase()) {
-                "A" -> q.optionA; "B" -> q.optionB; "C" -> q.optionC; "D" -> q.optionD
-                else -> "Tidak dijawab"
+            if (q.questionType == "ESSAY") {
+                SubmissionAnswerDetail(index + 1, q.question, "", selected.ifBlank { "Tidak dijawab" }, "", "", false,
+                    "ESSAY", q.maxPoints, if (submissionAnswers.third.has(q.id.toString())) submissionAnswers.third.optInt(q.id.toString()) else null)
+            } else {
+                val selectedText = when (selected.uppercase()) { "A" -> q.optionA; "B" -> q.optionB; "C" -> q.optionC; "D" -> q.optionD; else -> "Tidak dijawab" }
+                val correctText = when (q.correctAnswer) { "A" -> q.optionA; "B" -> q.optionB; "C" -> q.optionC; else -> q.optionD }
+                SubmissionAnswerDetail(index + 1, q.question, selected, selectedText, q.correctAnswer, correctText,
+                    selected.uppercase() == q.correctAnswer, "MCQ", q.maxPoints, if(selected.uppercase()==q.correctAnswer) q.maxPoints else 0)
             }
-            val correctText = when (q.correctAnswer) {
-                "A" -> q.optionA; "B" -> q.optionB; "C" -> q.optionC; else -> q.optionD
-            }
-            SubmissionAnswerDetail(index + 1, q.question, selected, selectedText, q.correctAnswer, correctText, selected.uppercase() == q.correctAnswer)
         }
     }
     fun setPublished(id: Long, published: Boolean) {
