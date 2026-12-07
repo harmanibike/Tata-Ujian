@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
                 createSharedSession = { t, code -> database.createSharedSession(t, code) },
                 assignSharedStudent = { sessionId, name, examId -> database.assignStudent(sessionId, name, examId) },
                 loadSharedAssignments = { id -> database.listSessionAssignments(id) },
+                loadSharedProgress = { id -> database.listSharedProgress(id) },
                 startSharedSession = { id -> database.startSharedSession(id) }
             )
         }
@@ -196,6 +197,7 @@ private fun TataUjianScreen(
     createSharedSession: (String,String) -> Long,
     assignSharedStudent: (Long,String,Long) -> Unit,
     loadSharedAssignments: (Long) -> List<ExamDatabase.SessionAssignment>,
+    loadSharedProgress: (Long) -> List<SharedStudentProgress>,
     startSharedSession: (Long) -> Unit
 ) {
     var page by remember { mutableStateOf("home") }
@@ -236,6 +238,7 @@ private fun TataUjianScreen(
     var assignedStudentName by remember { mutableStateOf("") }
     var assignedExamId by remember { mutableStateOf<Long?>(null) }
     var sharedAssignments by remember { mutableStateOf(emptyList<ExamDatabase.SessionAssignment>()) }
+    var sharedProgress by remember { mutableStateOf(emptyList<SharedStudentProgress>()) }
     fun refreshExams() { exams = loadExams() }
     LaunchedEffect(Unit) {
         refreshExams()
@@ -360,8 +363,23 @@ private fun TataUjianScreen(
                                 Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                                     Text(shared.title,style=MaterialTheme.typography.titleMedium)
                                     Text("Kode: ${shared.accessCode} • Status: ${if(shared.status=="RUNNING") "SUDAH DIMULAI" else "DRAFT"}")
-                                    OutlinedButton(onClick={selectedSharedSession=shared.id;sharedAssignments=loadSharedAssignments(shared.id)},enabled=shared.status=="DRAFT",modifier=Modifier.fillMaxWidth()){Text("Atur peserta dan mapel")}
-                                    if(selectedSharedSession==shared.id) {
+                                    OutlinedButton(onClick={selectedSharedSession=shared.id;sharedAssignments=loadSharedAssignments(shared.id);sharedProgress=loadSharedProgress(shared.id)},modifier=Modifier.fillMaxWidth()){Text(if(shared.status=="DRAFT") "Atur peserta dan mapel" else "Lihat perkembangan peserta")}
+                                    if(selectedSharedSession==shared.id && shared.status=="RUNNING") {
+                                        Text("Perkembangan peserta",style=MaterialTheme.typography.titleSmall)
+                                        Text("Selesai: ${sharedProgress.count { it.status == "Selesai" }} dari ${sharedProgress.size} peserta")
+                                        sharedProgress.forEach { p ->
+                                            Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)) {
+                                                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                                    Text(p.studentName,style=MaterialTheme.typography.titleSmall)
+                                                    Text("${p.subject} • ${p.examTitle}",style=MaterialTheme.typography.bodySmall)
+                                                    Text(if(p.score != null) "${p.status} • Nilai: ${p.score}" else p.status,
+                                                        color=when(p.status) { "Selesai" -> Color(0xFF16834A); "Waktu habis" -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.onSurface })
+                                                }
+                                            }
+                                        }
+                                        OutlinedButton(onClick={sharedProgress=loadSharedProgress(shared.id)},modifier=Modifier.fillMaxWidth()){Text("Perbarui status peserta")}
+                                    }
+                                    if(selectedSharedSession==shared.id && shared.status=="DRAFT") {
                                         Text("3. Tugaskan mata pelajaran setiap siswa",style=MaterialTheme.typography.titleSmall)
                                         OutlinedTextField(assignedStudentName,{assignedStudentName=it},label={Text("Nama siswa")},modifier=Modifier.fillMaxWidth(),singleLine=true)
                                         exams.filter { it.isPublished && countQuestions(it.id)>0 }.forEach { e ->
