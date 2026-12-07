@@ -298,8 +298,12 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
     fun createQuestion(examId: Long, question: String, a: String, b: String, c: String, d: String, correct: String, questionType: String = "MCQ", maxPoints: Int = 1): Long {
         requireExamEditable(examId)
         require(question.isNotBlank()) { "Pertanyaan wajib diisi" }
-        require(listOf(a,b,c,d).all { it.isNotBlank() }) { "Semua pilihan jawaban wajib diisi" }
-        require(correct in listOf("A","B","C","D")) { "Kunci jawaban tidak valid" }
+        require(questionType in listOf("MCQ","ESSAY")) { "Jenis soal tidak valid" }
+        require(maxPoints in 1..100) { "Nilai maksimal harus 1-100" }
+        if (questionType == "MCQ") {
+            require(listOf(a,b,c,d).all { it.isNotBlank() }) { "Semua pilihan jawaban wajib diisi" }
+            require(correct in listOf("A","B","C","D")) { "Kunci jawaban tidak valid" }
+        }
         val values = ContentValues().apply {
             put("exam_id", examId); put("question", question.trim())
             put("option_a", if(questionType=="MCQ") a.trim() else ""); put("option_b", if(questionType=="MCQ") b.trim() else "")
