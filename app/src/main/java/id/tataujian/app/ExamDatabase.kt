@@ -11,7 +11,7 @@ data class ExamRecord(val id: Long, val title: String, val subject: String, val 
 data class QuestionRecord(val id: Long, val examId: Long, val question: String, val optionA: String, val optionB: String, val optionC: String, val optionD: String, val correctAnswer: String, val questionType: String = "MCQ", val maxPoints: Int = 1)
 data class SubmissionResult(val id: Long, val score: Int, val correct: Int, val total: Int)
 data class SubmissionRecord(val id: Long, val examId: Long, val studentName: String, val correct: Int, val total: Int, val score: Int, val submittedAt: Long, val isGraded: Boolean = true)
-data class SubmissionAnswerDetail(val number: Int, val question: String, val selectedKey: String, val selectedText: String, val correctKey: String, val correctText: String, val isCorrect: Boolean, val questionType: String = "MCQ", val maxPoints: Int = 1, val awardedPoints: Int? = null)
+data class SubmissionAnswerDetail(val number: Int, val question: String, val selectedKey: String, val selectedText: String, val correctKey: String, val correctText: String, val isCorrect: Boolean, val questionType: String = "MCQ", val maxPoints: Int = 1, val awardedPoints: Int? = null, val questionId: Long = 0)
 data class SharedStudentProgress(val studentName: String, val subject: String, val examTitle: String, val status: String, val score: Int?)
 
 class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 12) {
@@ -438,12 +438,12 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
             val selected = submissionAnswers.second.optString(q.id.toString(), "")
             if (q.questionType == "ESSAY") {
                 SubmissionAnswerDetail(index + 1, q.question, "", selected.ifBlank { "Tidak dijawab" }, "", "", false,
-                    "ESSAY", q.maxPoints, if (submissionAnswers.third.has(q.id.toString())) submissionAnswers.third.optInt(q.id.toString()) else null)
+                    "ESSAY", q.maxPoints, if (submissionAnswers.third.has(q.id.toString())) submissionAnswers.third.optInt(q.id.toString()) else null, q.id)
             } else {
                 val selectedText = when (selected.uppercase()) { "A" -> q.optionA; "B" -> q.optionB; "C" -> q.optionC; "D" -> q.optionD; else -> "Tidak dijawab" }
                 val correctText = when (q.correctAnswer) { "A" -> q.optionA; "B" -> q.optionB; "C" -> q.optionC; else -> q.optionD }
                 SubmissionAnswerDetail(index + 1, q.question, selected, selectedText, q.correctAnswer, correctText,
-                    selected.uppercase() == q.correctAnswer, "MCQ", q.maxPoints, if(selected.uppercase()==q.correctAnswer) q.maxPoints else 0)
+                    selected.uppercase() == q.correctAnswer, "MCQ", q.maxPoints, if(selected.uppercase()==q.correctAnswer) q.maxPoints else 0, q.id)
             }
         }
     }
