@@ -14,7 +14,7 @@ data class SubmissionRecord(val id: Long, val examId: Long, val studentName: Str
 data class SubmissionAnswerDetail(val number: Int, val question: String, val selectedKey: String, val selectedText: String, val correctKey: String, val correctText: String, val isCorrect: Boolean)
 data class SharedStudentProgress(val studentName: String, val subject: String, val examTitle: String, val status: String, val score: Int?)
 
-class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 7) {
+class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 8) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE exams (
             id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT NOT NULL DEFAULT 'Umum', access_code TEXT NOT NULL UNIQUE,
@@ -54,6 +54,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         if (oldVersion < 5) db.execSQL("ALTER TABLE exams ADD COLUMN subject TEXT NOT NULL DEFAULT 'Umum'")
         if (oldVersion < 6) createSharedSessionTables(db)
         if (oldVersion < 7) createSharedAttemptLinks(db)
+        if (oldVersion < 8) createSharedAttemptLinks(db)
     }
     private fun createSharedSessionTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS shared_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, access_code TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'DRAFT', started_at INTEGER, created_at INTEGER NOT NULL)")
@@ -130,25 +131,23 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         return out
     }
     fun startSharedSession(sessionId: Long) {
-        val assignments = listSessionAssignments(sessionId)
-        require(assignments.isNotEmpty()) { "Tambahkan peserta dan mata pelajarannya terlebih dahulu" }
-        require(assignments.all { a -> listExams().any { it.id == a.examId && it.isPublished } }) { "Semua ujian yang ditugaskan harus masih dipublikasikan" }
-        require(assignments.all { a -> listQuestions(a.examId).isNotEmpty() }) { "Ada ujian yang belum memiliki soal" }
-        require(assignments.map { it.studentName.trim().lowercase() }.distinct().size == assignments.size) { "Ada nama peserta yang sama. Periksa daftar siswa." }
+        val available = listPublishedExams().filter { listQuestions(it.id).isNotEmpty() }
+        require(available.isNotEmpty()) { "Publikasikan minimal satu ujian yang sudah memiliki soal sebelum memulai sesi." }
         val values = ContentValues().apply { put("status", "RUNNING"); put("started_at", System.currentTimeMillis()) }
         require(writableDatabase.update("shared_sessions", values, "id=? AND status='DRAFT'", arrayOf(sessionId.toString())) == 1) { "Sesi sudah dimulai atau tidak ditemukan" }
     }
+    fun runningSharedSession(sessionCode: String): SharedSession? =
+        listSharedSessions().firstOrNull { it.accessCode.equals(sessionCode.trim(), true) && it.status == "RUNNING" }
     fun listSharedProgress(sessionId: Long): List<SharedStudentProgress> {
         val out = mutableListOf<SharedStudentProgress>()
         val now = System.currentTimeMillis()
         readableDatabase.rawQuery("""
-            SELECT a.student_name,e.subject,e.title,t.expires_at,t.submitted_at,s.score
-            FROM session_assignments a
-            JOIN exams e ON e.id=a.exam_id
-            LEFT JOIN session_attempt_links l ON l.session_id=a.session_id AND l.student_name=a.student_name COLLATE NOCASE
-            LEFT JOIN exam_attempts t ON t.token=l.attempt_token
+            SELECT t.student_name,e.subject,e.title,t.expires_at,t.submitted_at,s.score
+            FROM session_attempt_links l
+            JOIN exam_attempts t ON t.token=l.attempt_token
+            JOIN exams e ON e.id=t.exam_id
             LEFT JOIN submissions s ON s.exam_id=t.exam_id AND s.student_name=t.student_name COLLATE NOCASE AND s.submitted_at=t.submitted_at
-            WHERE a.session_id=? ORDER BY a.student_name COLLATE NOCASE
+            WHERE l.session_id=? ORDER BY t.student_name COLLATE NOCASE
         """.trimIndent(), arrayOf(sessionId.toString())).use { c ->
             while (c.moveToNext()) {
                 val submitted = if (c.isNull(4)) null else c.getLong(4)
