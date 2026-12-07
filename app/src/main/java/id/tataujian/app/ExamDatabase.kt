@@ -185,6 +185,79 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         }
         return writableDatabase.insertOrThrow("exams", null, values)
     }
+
+    fun updateExam(id: Long, title: String, subject: String, accessCode: String, durationMinutes: Int) {
+        require(title.isNotBlank()) { "Judul ujian wajib diisi" }
+        require(subject.isNotBlank()) { "Mata pelajaran wajib dipilih" }
+        require(accessCode.matches(Regex("[A-Za-z0-9]{4,12}"))) { "Kode harus 4-12 karakter alfanumerik" }
+        require(durationMinutes in 1..600) { "Durasi harus 1-600 menit" }
+        val values = ContentValues().apply {
+            put("title", title.trim()); put("subject", subject.trim()); put("access_code", accessCode.uppercase())
+            put("duration_minutes", durationMinutes)
+        }
+        require(writableDatabase.update("exams", values, "id=?", arrayOf(id.toString())) == 1) { "Ujian tidak ditemukan" }
+    }
+    fun deleteExam(id: Long) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val tokens = mutableListOf<String>()
+            db.query("exam_attempts", arrayOf("token"), "exam_id=?", arrayOf(id.toString()), null, null, null).use { cur ->
+                while (cur.moveToNext()) tokens += cur.getString(0)
+            }
+            tokens.forEach { token ->
+                db.delete("session_attempt_links", "attempt_token=?", arrayOf(token))
+            }
+            db.delete("exam_attempts", "exam_id=?", arrayOf(id.toString()))
+            db.delete("submissions", "exam_id=?", arrayOf(id.toString()))
+            db.delete("session_assignments", "exam_id=?", arrayOf(id.toString()))
+            db.delete("questions", "exam_id=?", arrayOf(id.toString()))
+            require(db.delete("exams", "id=?", arrayOf(id.toString())) == 1) { "Ujian tidak ditemukan" }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+    fun updateQuestion(id: Long, question: String, a: String, b: String, c: String, d: String, correct: String) {
+        require(question.isNotBlank()) { "Pertanyaan wajib diisi" }
+        require(listOf(a,b,c,d).all { it.isNotBlank() }) { "Semua pilihan jawaban wajib diisi" }
+        require(correct in listOf("A","B","C","D")) { "Kunci jawaban tidak valid" }
+        val values = ContentValues().apply {
+            put("question", question.trim()); put("option_a", a.trim()); put("option_b", b.trim())
+            put("option_c", c.trim()); put("option_d", d.trim()); put("correct_answer", correct)
+        }
+        require(writableDatabase.update("questions", values, "id=?", arrayOf(id.toString())) == 1) { "Soal tidak ditemukan" }
+    }
+    fun deleteQuestion(id: Long) {
+        require(writableDatabase.delete("questions", "id=?", arrayOf(id.toString())) == 1) { "Soal tidak ditemukan" }
+    }
+    fun endSharedSession(sessionId: Long, cancelled: Boolean = false) {
+        val status = if (cancelled) "CANCELLED" else "ENDED"
+        val updated = writableDatabase.update("shared_sessions", ContentValues().apply { put("status", status) },
+            "id=? AND status IN ('DRAFT','RUNNING')", arrayOf(sessionId.toString()))
+        require(updated == 1) { "Sesi sudah ditutup atau tidak ditemukan" }
+    }
+    fun startOrResumeDirectAttempt(examId: Long, studentName: String, durationMinutes: Int): Triple<String, Long, Long> {
+        val db = writableDatabase
+        val existing = db.rawQuery(
+            "SELECT token,started_at,expires_at,submitted_at FROM exam_attempts WHERE exam_id=? AND student_name=? COLLATE NOCASE AND submitted_at IS NULL ORDER BY started_at DESC LIMIT 1",
+            arrayOf(examId.toString(), studentName.trim())
+        ).use { cur ->
+            if (!cur.moveToFirst()) null else arrayOf(cur.getString(0),cur.getLong(1).toString(),cur.getLong(2).toString())
+        }
+        if (existing != null) {
+            val expiresAt = existing[2].toLong()
+            require(System.currentTimeMillis() <= expiresAt + 30_000L) { "Waktu ujian sebelumnya sudah habis. Ujian tidak dapat dilanjutkan." }
+            return Triple(existing[0], existing[1].toLong(), expiresAt)
+        }
+        val now = System.currentTimeMillis()
+        val expiresAt = now + durationMinutes * 60_000L
+        val token = UUID.randomUUID().toString()
+        db.insertOrThrow("exam_attempts", null, ContentValues().apply {
+            put("token", token); put("exam_id", examId); put("student_name", studentName.trim())
+            put("started_at", now); put("expires_at", expiresAt)
+        })
+        return Triple(token, now, expiresAt)
+    }
+
     fun createQuestion(examId: Long, question: String, a: String, b: String, c: String, d: String, correct: String): Long {
         require(question.isNotBlank()) { "Pertanyaan wajib diisi" }
         require(listOf(a,b,c,d).all { it.isNotBlank() }) { "Semua pilihan jawaban wajib diisi" }
