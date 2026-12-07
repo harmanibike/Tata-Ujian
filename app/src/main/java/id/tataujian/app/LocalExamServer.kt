@@ -195,7 +195,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
         </section>
         </main>
         <script>
-        let selected=null,exam=null,seconds=0,timerId=null,submitted=false,reviewData=null,resultData=null,warningShown=false,saveTimer=null,saveBusy=false;
+        let selected=null,exam=null,seconds=0,timerId=null,submitted=false,reviewData=null,resultData=null,warningShown=false,saveTimer=null,saveBusy=false,savePending=false;
         const $=id=>document.getElementById(id);
         function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
         function escAttr(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
@@ -215,7 +215,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
         function paintNavigator(current=-1){const answers=collectAnswers();$('questionNav').innerHTML=exam.questions.map((q,i)=>'<button type="button" class="navq '+(answers[q.id]?'done ':'')+(i===current?'current':'')+'" onclick="goQuestion('+i+')">'+(i+1)+'</button>').join('');}
         function goQuestion(i){const el=document.querySelectorAll('#questions .question')[i];if(el){el.scrollIntoView({behavior:'smooth',block:'start'});paintNavigator(i);}}
         function queueServerSave(){saveDraft();$('saveState').textContent='Menyimpan jawaban ke server...';clearTimeout(saveTimer);saveTimer=setTimeout(syncAnswers,350);}
-        async function syncAnswers(){if(!exam||submitted||saveBusy)return;saveBusy=true;try{const r=await fetch('/api/save-answer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({examId:exam.examId,name:exam.name,attemptToken:exam.attemptToken,answers:collectAnswers()})});const d=await r.json();if(!r.ok)throw Error(d.error||'Gagal');$('saveState').textContent='✓ Jawaban tersimpan di server';}catch(e){$('saveState').textContent='Koneksi terganggu. Jawaban sementara tersimpan di perangkat dan akan dicoba lagi.';}finally{saveBusy=false;}}
+        async function syncAnswers(){if(!exam||submitted)return;if(saveBusy){savePending=true;return;}saveBusy=true;try{const r=await fetch('/api/save-answer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({examId:exam.examId,name:exam.name,attemptToken:exam.attemptToken,answers:collectAnswers()})});const d=await r.json();if(!r.ok)throw Error(d.error||'Gagal');$('saveState').textContent='✓ Jawaban tersimpan di server';}catch(e){$('saveState').textContent='Koneksi terganggu. Jawaban sementara tersimpan di perangkat dan akan dicoba lagi.';}finally{saveBusy=false;if(savePending&&!submitted){savePending=false;setTimeout(syncAnswers,100);}}
         function renderQuestions(data){$('questions').innerHTML=data.questions.map((q,i)=>'<div class="question"><strong>'+(i+1)+'. '+esc(q.question)+'</strong>'+q.options.map((o,j)=>'<label class="option"><input type="radio" name="q'+q.id+'" value="'+String.fromCharCode(65+j)+'"> '+String.fromCharCode(65+j)+'. '+esc(o)+'</label>').join('')+'</div>').join('');
           const saved=data.savedAnswers||{};Object.keys(saved).forEach(id=>{const el=document.querySelector('input[name="q'+id+'"][value="'+saved[id]+'"]');if(el)el.checked=true;});
           try{const local=JSON.parse(localStorage.getItem(draftKey())||'{}');Object.keys(local).forEach(id=>{const el=document.querySelector('input[name="q'+id+'"][value="'+local[id]+'"]');if(el&&!saved[id])el.checked=true;});}catch(e){}
