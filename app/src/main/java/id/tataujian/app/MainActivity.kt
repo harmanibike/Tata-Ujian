@@ -454,26 +454,75 @@ private fun TataUjianScreen(
                 }
                 }
                 if (page == "list") {
-                Text("Daftar ujian (${exams.size})", style = MaterialTheme.typography.titleLarge)
-                exams.forEach { exam ->
-                    Card {
-                        Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                            Text(exam.title,style=MaterialTheme.typography.titleMedium)
-                            Text("Mapel: ${exam.subject}",style=MaterialTheme.typography.bodyMedium)
-                            Text("Kode: ${exam.accessCode} • ${exam.durationMinutes} menit • ${countQuestions(exam.id)} soal")
-                            Text(if(exam.isPublished) "Status: Dipublikasikan" else "Status: Draft")
-                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick={
-                                    editExamTitle=exam.title;editExamSubject=exam.subject;editExamCode=exam.accessCode;editExamDuration=exam.durationMinutes.toString();editingExamId=exam.id
-                                },modifier=Modifier.weight(1f)){Text("Edit")}
-                                OutlinedButton(onClick={selectedExam=exam.id},modifier=Modifier.weight(1f)){Text("Kelola Soal")}
-                                OutlinedButton(onClick={publishExam(exam.id,!exam.isPublished);refreshExams()},modifier=Modifier.weight(1f)){Text(if(exam.isPublished)"Tarik publikasi" else "Publikasikan")}
-                                OutlinedButton(onClick={resultsExam=exam.id;results=loadResults(exam.id)},modifier=Modifier.weight(1f)){Text("Nilai")}
-                                TextButton(onClick={deleteExamId=exam.id}){Text("Hapus ujian",color=MaterialTheme.colorScheme.error)}
+                    Text("Daftar ujian (${exams.size})", style = MaterialTheme.typography.titleLarge)
+                    Text("Pilih tindakan pada setiap kartu ujian. Status publikasi menunjukkan apakah ujian terlihat oleh siswa.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (exams.isEmpty()) {
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Belum ada ujian", style = MaterialTheme.typography.titleMedium)
+                                Text("Buat ujian baru terlebih dahulu agar dapat dikelola dan dibagikan kepada siswa.", style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
-                }
+                    exams.forEach { exam ->
+                        Card {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(exam.title, style = MaterialTheme.typography.titleMedium)
+                                Text("Mata pelajaran: ${exam.subject}", style = MaterialTheme.typography.bodyMedium)
+                                Text("${countQuestions(exam.id)} soal  •  ${exam.durationMinutes} menit  •  Kode: ${exam.accessCode}", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    if (exam.isPublished) "Status: SUDAH DITERBITKAN — dapat dipilih siswa"
+                                    else "Status: DRAFT — belum terlihat oleh siswa",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (exam.isPublished) Color(0xFF16834A) else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text("TINDAKAN UJIAN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            editExamTitle = exam.title
+                                            editExamSubject = exam.subject
+                                            editExamCode = exam.accessCode
+                                            editExamDuration = exam.durationMinutes.toString()
+                                            editingExamId = exam.id
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("Ubah data ujian") }
+                                    OutlinedButton(
+                                        onClick = { selectedExam = exam.id },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("Atur soal") }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = {
+                                            publishExam(exam.id, !exam.isPublished)
+                                            refreshExams()
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(if (exam.isPublished) "Tarik dari siswa" else "Terbitkan ke siswa")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            resultsExam = exam.id
+                                            results = loadResults(exam.id)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("Lihat nilai peserta") }
+                                }
+                                TextButton(
+                                    onClick = { deleteExamId = exam.id },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Hapus ujian dan seluruh datanya", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
                 }
                 if (resultsExam != null) {
                     val resultExam = exams.firstOrNull { it.id == resultsExam }
