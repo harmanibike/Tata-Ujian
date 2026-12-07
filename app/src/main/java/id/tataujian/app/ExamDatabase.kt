@@ -235,15 +235,16 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
             "id=? AND status IN ('DRAFT','RUNNING')", arrayOf(sessionId.toString()))
         require(updated == 1) { "Sesi sudah ditutup atau tidak ditemukan" }
     }
-    fun startOrResumeDirectAttempt(examId: Long, studentName: String, durationMinutes: Int): Triple<String, Long, Long> {
+    fun startOrResumeDirectAttempt(examId: Long, studentName: String, durationMinutes: Int, resumeToken: String? = null): Triple<String, Long, Long> {
         val db = writableDatabase
-        val existing = db.rawQuery(
-            "SELECT token,started_at,expires_at,submitted_at FROM exam_attempts WHERE exam_id=? AND student_name=? COLLATE NOCASE AND submitted_at IS NULL ORDER BY started_at DESC LIMIT 1",
-            arrayOf(examId.toString(), studentName.trim())
-        ).use { cur ->
-            if (!cur.moveToFirst()) null else arrayOf(cur.getString(0),cur.getLong(1).toString(),cur.getLong(2).toString())
-        }
-        if (existing != null) {
+        if (!resumeToken.isNullOrBlank()) {
+            val existing = db.rawQuery(
+                "SELECT token,started_at,expires_at,submitted_at FROM exam_attempts WHERE token=? AND exam_id=? AND student_name=? COLLATE NOCASE LIMIT 1",
+                arrayOf(resumeToken, examId.toString(), studentName.trim())
+            ).use { cur ->
+                if (!cur.moveToFirst()) null else arrayOf(cur.getString(0),cur.getLong(1).toString(),cur.getLong(2).toString(),if(cur.isNull(3)) "" else "submitted")
+            } ?: throw IllegalArgumentException("Sesi pemulihan tidak ditemukan. Mulai ujian baru atau hubungi guru.")
+            require(existing[3].isEmpty()) { "Ujian ini sudah dikirim dan tidak dapat dilanjutkan." }
             val expiresAt = existing[2].toLong()
             require(System.currentTimeMillis() <= expiresAt + 30_000L) { "Waktu ujian sebelumnya sudah habis. Ujian tidak dapat dilanjutkan." }
             return Triple(existing[0], existing[1].toLong(), expiresAt)
