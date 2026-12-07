@@ -154,7 +154,9 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
             while (c.moveToNext()) {
                 val submitted = if (c.isNull(4)) null else c.getLong(4)
                 val expires = if (c.isNull(3)) null else c.getLong(3)
+                val autoSubmitted = c.getInt(6) == 1
                 val status = when {
+                    submitted != null && autoSubmitted -> "Selesai – Waktu Habis"
                     submitted != null -> "Selesai"
                     expires != null && now > expires + 30_000L -> "Waktu habis"
                     expires != null -> "Sedang mengerjakan"
