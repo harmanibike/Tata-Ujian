@@ -230,6 +230,17 @@ private fun TataUjianScreen(
     }
     var exams by remember { mutableStateOf(emptyList<ExamRecord>()) }
     var selectedExam by remember { mutableStateOf<Long?>(null) }
+    var managedQuestions by remember { mutableStateOf(emptyList<QuestionRecord>()) }
+    var editingQuestionId by remember { mutableStateOf<Long?>(null) }
+    var editingExamId by remember { mutableStateOf<Long?>(null) }
+    var editExamTitle by remember { mutableStateOf("") }
+    var editExamSubject by remember { mutableStateOf("") }
+    var editExamCode by remember { mutableStateOf("") }
+    var editExamDuration by remember { mutableStateOf("60") }
+    var deleteExamId by remember { mutableStateOf<Long?>(null) }
+    var deleteQuestionId by remember { mutableStateOf<Long?>(null) }
+    var closeSessionId by remember { mutableStateOf<Long?>(null) }
+    var cancelSessionId by remember { mutableStateOf<Long?>(null) }
     var question by remember { mutableStateOf("") }
     var optionA by remember { mutableStateOf("") }
     var optionB by remember { mutableStateOf("") }
@@ -252,6 +263,10 @@ private fun TataUjianScreen(
     var sharedAssignments by remember { mutableStateOf(emptyList<ExamDatabase.SessionAssignment>()) }
     var sharedProgress by remember { mutableStateOf(emptyList<SharedStudentProgress>()) }
     fun refreshExams() { exams = loadExams() }
+    LaunchedEffect(selectedExam) {
+        managedQuestions = selectedExam?.let { loadQuestions(it) } ?: emptyList()
+        editingQuestionId = null
+    }
     LaunchedEffect(Unit) {
         refreshExams()
         sharedSessions = loadSharedSessions()
@@ -384,7 +399,7 @@ private fun TataUjianScreen(
                             Card(colors=CardDefaults.cardColors(containerColor=if(selectedSharedSession==shared.id) Color(0xFFEAF1FA) else MaterialTheme.colorScheme.surfaceVariant)) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                                     Text(shared.title,style=MaterialTheme.typography.titleMedium)
-                                    Text("Kode: ${shared.accessCode} • Status: ${if(shared.status=="RUNNING") "SUDAH DIMULAI" else "DRAFT"}")
+                                    Text("Kode: ${shared.accessCode} • Status: ${when(shared.status) { "RUNNING" -> "BERJALAN"; "ENDED" -> "SELESAI"; "CANCELLED" -> "DIBATALKAN"; else -> "DRAFT" }}")
                                     OutlinedButton(onClick={selectedSharedSession=shared.id;sharedAssignments=loadSharedAssignments(shared.id);sharedProgress=loadSharedProgress(shared.id)},modifier=Modifier.fillMaxWidth()){Text(if(shared.status=="DRAFT") "Atur peserta dan mapel" else "Lihat perkembangan peserta")}
                                     if(selectedSharedSession==shared.id && shared.status=="RUNNING") {
                                         Text("Perkembangan peserta yang sudah masuk",style=MaterialTheme.typography.titleSmall)
@@ -416,6 +431,7 @@ private fun TataUjianScreen(
                                             }
                                         }
                                         OutlinedButton(onClick={sharedProgress=loadSharedProgress(shared.id)},modifier=Modifier.fillMaxWidth()){Text("Perbarui status peserta")}
+                                        OutlinedButton(onClick={closeSessionId=shared.id},modifier=Modifier.fillMaxWidth()){Text("Akhiri sesi bersama",color=MaterialTheme.colorScheme.error)}
                                     }
                                     if(selectedSharedSession==shared.id && shared.status=="DRAFT") {
                                         Text("3. Pilihan ujian untuk siswa",style=MaterialTheme.typography.titleSmall)
@@ -428,6 +444,7 @@ private fun TataUjianScreen(
                                             try { startSharedSession(shared.id);sharedSessions=loadSharedSessions();message="Sesi dimulai. Siswa dapat masuk dengan nama sendiri, kode sesi, lalu memilih satu mata pelajaran." }
                                             catch(e:Exception){message=e.message ?: "Gagal memulai sesi"}
                                         },enabled=availableSharedExams.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text("MULAI UJIAN BERSAMA")}
+                                        TextButton(onClick={cancelSessionId=shared.id},modifier=Modifier.fillMaxWidth()){Text("Batalkan sesi",color=MaterialTheme.colorScheme.error)}
                                     }
                                 }
                             }
@@ -446,9 +463,13 @@ private fun TataUjianScreen(
                             Text("Kode: ${exam.accessCode} • ${exam.durationMinutes} menit • ${countQuestions(exam.id)} soal")
                             Text(if(exam.isPublished) "Status: Dipublikasikan" else "Status: Draft")
                             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick={
+                                    editExamTitle=exam.title;editExamSubject=exam.subject;editExamCode=exam.accessCode;editExamDuration=exam.durationMinutes.toString();editingExamId=exam.id
+                                },modifier=Modifier.weight(1f)){Text("Edit")}
                                 OutlinedButton(onClick={selectedExam=exam.id},modifier=Modifier.weight(1f)){Text("Kelola Soal")}
                                 OutlinedButton(onClick={publishExam(exam.id,!exam.isPublished);refreshExams()},modifier=Modifier.weight(1f)){Text(if(exam.isPublished)"Tarik publikasi" else "Publikasikan")}
                                 OutlinedButton(onClick={resultsExam=exam.id;results=loadResults(exam.id)},modifier=Modifier.weight(1f)){Text("Nilai")}
+                                TextButton(onClick={deleteExamId=exam.id}){Text("Hapus ujian",color=MaterialTheme.colorScheme.error)}
                             }
                         }
                     }
@@ -501,7 +522,24 @@ private fun TataUjianScreen(
                     val current = exams.firstOrNull { it.id == selectedExam }
                     Card {
                         Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
-                            Text("Tambah soal: ${current?.title ?: ""}",style=MaterialTheme.typography.titleLarge)
+                            Text("Kelola soal: ${current?.title ?: ""}",style=MaterialTheme.typography.titleLarge)
+                            Text("Daftar soal (${managedQuestions.size})",style=MaterialTheme.typography.titleMedium)
+                            managedQuestions.forEachIndexed { index, item ->
+                                Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)) {
+                                    Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                                        Text("${index+1}. ${item.question}",style=MaterialTheme.typography.bodyMedium)
+                                        Text("Kunci: ${item.correctAnswer}",style=MaterialTheme.typography.bodySmall)
+                                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                            TextButton(onClick={
+                                                editingQuestionId=item.id;question=item.question;optionA=item.optionA;optionB=item.optionB;optionC=item.optionC;optionD=item.optionD;answer=item.correctAnswer
+                                            }){Text("Edit soal")}
+                                            TextButton(onClick={deleteQuestionId=item.id}){Text("Hapus",color=MaterialTheme.colorScheme.error)}
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalDivider()
+                            Text(if(editingQuestionId==null) "Tambah soal baru" else "Edit soal",style=MaterialTheme.typography.titleMedium)
                             OutlinedTextField(question,{question=it},label={Text("Pertanyaan")},modifier=Modifier.fillMaxWidth(),minLines=2)
                             OutlinedTextField(optionA,{optionA=it},label={Text("Pilihan A")},modifier=Modifier.fillMaxWidth())
                             OutlinedTextField(optionB,{optionB=it},label={Text("Pilihan B")},modifier=Modifier.fillMaxWidth())
@@ -542,15 +580,54 @@ private fun TataUjianScreen(
                             }
                             Button(onClick={
                                 try {
-                                    createQuestion(selectedExam!!,question,optionA,optionB,optionC,optionD,answer)
-                                    message="Soal berhasil disimpan.";question="";optionA="";optionB="";optionC="";optionD="";refreshExams()
+                                    if(editingQuestionId==null) createQuestion(selectedExam!!,question,optionA,optionB,optionC,optionD,answer)
+                                    else updateQuestion(editingQuestionId!!,question,optionA,optionB,optionC,optionD,answer)
+                                    message=if(editingQuestionId==null) "Soal berhasil disimpan." else "Soal berhasil diperbarui."
+                                    editingQuestionId=null;question="";optionA="";optionB="";optionC="";optionD="";managedQuestions=loadQuestions(selectedExam!!);refreshExams()
                                 } catch(e:Exception){message=e.message ?: "Gagal menyimpan soal"}
-                            },enabled=question.isNotBlank() && listOf(optionA,optionB,optionC,optionD).all{it.isNotBlank()},modifier=Modifier.fillMaxWidth()){Text("Simpan Soal")}
-                            TextButton(onClick={selectedExam=null},modifier=Modifier.fillMaxWidth()){Text("Tutup pengelolaan soal")}
+                            },enabled=question.isNotBlank() && listOf(optionA,optionB,optionC,optionD).all{it.isNotBlank()},modifier=Modifier.fillMaxWidth()){Text(if(editingQuestionId==null) "Simpan Soal" else "Simpan Perubahan")}
+                            TextButton(onClick={selectedExam=null;editingQuestionId=null;question="";optionA="";optionB="";optionC="";optionD=""},modifier=Modifier.fillMaxWidth()){Text("Tutup pengelolaan soal")}
                         }
                     }
                 }
 
+                editingExamId?.let { id ->
+                    AlertDialog(onDismissRequest={editingExamId=null},title={Text("Edit data ujian")},
+                        text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(editExamTitle,{editExamTitle=it},label={Text("Judul ujian")},singleLine=true)
+                            OutlinedTextField(editExamSubject,{editExamSubject=it},label={Text("Mata pelajaran")},singleLine=true)
+                            OutlinedTextField(editExamCode,{editExamCode=it.filter(Char::isLetterOrDigit).take(12).uppercase()},label={Text("Kode akses")},singleLine=true)
+                            OutlinedTextField(editExamDuration,{editExamDuration=it.filter(Char::isDigit).take(3)},label={Text("Durasi menit")},singleLine=true)
+                        }},
+                        confirmButton={TextButton(onClick={
+                            try { updateExam(id,editExamTitle,editExamSubject,editExamCode,editExamDuration.toInt());message="Data ujian diperbarui.";editingExamId=null;refreshExams() }
+                            catch(e:Exception){message=e.message ?: "Gagal mengubah ujian"}
+                        }){Text("Simpan")}},
+                        dismissButton={TextButton(onClick={editingExamId=null}){Text("Batal")}})
+                }
+                deleteExamId?.let { id ->
+                    AlertDialog(onDismissRequest={deleteExamId=null},title={Text("Hapus ujian?")},
+                        text={Text("Seluruh soal, hasil, dan riwayat percobaan ujian ini akan dihapus permanen.")},
+                        confirmButton={TextButton(onClick={try { deleteExam(id);deleteExamId=null;refreshExams();message="Ujian dan seluruh datanya dihapus." } catch(e:Exception){deleteExamId=null;message=e.message ?: "Gagal menghapus ujian"})}){Text("Hapus",color=MaterialTheme.colorScheme.error)}},
+                        dismissButton={TextButton(onClick={deleteExamId=null}){Text("Batal")}})
+                }
+                deleteQuestionId?.let { id ->
+                    AlertDialog(onDismissRequest={deleteQuestionId=null},title={Text("Hapus soal?")},text={Text("Soal ini akan dihapus dari ujian.")},
+                        confirmButton={TextButton(onClick={try { deleteQuestion(id);deleteQuestionId=null;managedQuestions=selectedExam?.let{loadQuestions(it)} ?: emptyList();refreshExams();message="Soal dihapus." } catch(e:Exception){deleteQuestionId=null;message=e.message ?: "Gagal menghapus soal"})}){Text("Hapus",color=MaterialTheme.colorScheme.error)}},
+                        dismissButton={TextButton(onClick={deleteQuestionId=null}){Text("Batal")}})
+                }
+                closeSessionId?.let { id ->
+                    AlertDialog(onDismissRequest={closeSessionId=null},title={Text("Akhiri sesi bersama?")},
+                        text={Text("Peserta baru tidak dapat masuk lagi. Peserta yang sudah mulai tetap dapat mengirim jawaban sampai batas waktunya.")},
+                        confirmButton={TextButton(onClick={try { endSharedSession(id,false);closeSessionId=null;sharedSessions=loadSharedSessions();message="Sesi berhasil diakhiri." } catch(e:Exception){closeSessionId=null;message=e.message ?: "Gagal mengakhiri sesi"})}){Text("Akhiri")}},
+                        dismissButton={TextButton(onClick={closeSessionId=null}){Text("Batal")}})
+                }
+                cancelSessionId?.let { id ->
+                    AlertDialog(onDismissRequest={cancelSessionId=null},title={Text("Batalkan sesi?")},
+                        text={Text("Sesi draft ini akan dibatalkan dan tidak dapat digunakan peserta.")},
+                        confirmButton={TextButton(onClick={try { endSharedSession(id,true);cancelSessionId=null;sharedSessions=loadSharedSessions();message="Sesi dibatalkan." } catch(e:Exception){cancelSessionId=null;message=e.message ?: "Gagal membatalkan sesi"})}){Text("Batalkan",color=MaterialTheme.colorScheme.error)}},
+                        dismissButton={TextButton(onClick={cancelSessionId=null}){Text("Kembali")}})
+                }
             }
         }
     }
