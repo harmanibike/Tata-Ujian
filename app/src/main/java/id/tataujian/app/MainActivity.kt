@@ -252,6 +252,16 @@ private fun TataUjianScreen(
         }
     }
 
+    LaunchedEffect(selectedSharedSession) {
+        val sessionId = selectedSharedSession
+        if (sessionId != null && sharedSessions.any { it.id == sessionId && it.status == "RUNNING" }) {
+            while (true) {
+                sharedProgress = loadSharedProgress(sessionId)
+                delay(5000)
+            }
+        }
+    }
+
     MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF173F75))) {
         Scaffold(topBar = { TopAppBar(title = { Text("Tata Ujian") }) }, snackbarHost = { SnackbarHost(hostState = snackbarHostState) { data ->
             val failed = data.visuals.message.contains("gagal", true) || data.visuals.message.contains("tidak dapat", true) || data.visuals.message.contains("belum", true) || data.visuals.message.contains("error", true)
@@ -367,7 +377,22 @@ private fun TataUjianScreen(
                                     if(selectedSharedSession==shared.id && shared.status=="RUNNING") {
                                         Text("Perkembangan peserta yang sudah masuk",style=MaterialTheme.typography.titleSmall)
                                         Text("Siswa yang belum masuk belum muncul dalam daftar karena tidak ada pendaftaran nama di awal.",style=MaterialTheme.typography.bodySmall)
-                                        Text("Selesai: ${sharedProgress.count { it.status == "Selesai" }} dari ${sharedProgress.size} peserta")
+                                        Text("Ringkasan peserta yang sudah masuk",style=MaterialTheme.typography.titleSmall)
+                                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                            listOf(
+                                                Triple("Berjalan",sharedProgress.count { it.status == "Sedang mengerjakan" },Color(0xFF2463A5)),
+                                                Triple("Selesai",sharedProgress.count { it.status == "Selesai" },Color(0xFF16834A)),
+                                                Triple("Waktu habis",sharedProgress.count { it.status == "Waktu habis" },MaterialTheme.colorScheme.error)
+                                            ).forEach { item ->
+                                                Card(Modifier.weight(1f),colors=CardDefaults.cardColors(containerColor=item.third.copy(alpha=0.10f))) {
+                                                    Column(Modifier.padding(8.dp)) {
+                                                        Text(item.second.toString(),style=MaterialTheme.typography.titleLarge,color=item.third)
+                                                        Text(item.first,style=MaterialTheme.typography.labelSmall)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Text("Total peserta yang telah masuk: ${sharedProgress.size}")
                                         sharedProgress.forEach { p ->
                                             Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)) {
                                                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
