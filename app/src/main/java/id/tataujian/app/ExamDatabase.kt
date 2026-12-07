@@ -14,7 +14,7 @@ data class SubmissionRecord(val id: Long, val examId: Long, val studentName: Str
 data class SubmissionAnswerDetail(val number: Int, val question: String, val selectedKey: String, val selectedText: String, val correctKey: String, val correctText: String, val isCorrect: Boolean)
 data class SharedStudentProgress(val studentName: String, val subject: String, val examTitle: String, val status: String, val score: Int?)
 
-class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 8) {
+class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 9) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE exams (
             id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT NOT NULL DEFAULT 'Umum', access_code TEXT NOT NULL UNIQUE,
@@ -44,7 +44,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
     private fun createAttemptsTable(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS exam_attempts (
             token TEXT PRIMARY KEY, exam_id INTEGER NOT NULL, student_name TEXT NOT NULL,
-            started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, submitted_at INTEGER
+            started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, submitted_at INTEGER, answers_json TEXT NOT NULL DEFAULT '{}'
         )""")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -55,6 +55,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         if (oldVersion < 6) createSharedSessionTables(db)
         if (oldVersion < 7) createSharedAttemptLinks(db)
         if (oldVersion < 8) createSharedAttemptLinks(db)
+        if (oldVersion < 9) db.execSQL("ALTER TABLE exam_attempts ADD COLUMN answers_json TEXT NOT NULL DEFAULT '{}'")
     }
     private fun createSharedSessionTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS shared_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, access_code TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'DRAFT', started_at INTEGER, created_at INTEGER NOT NULL)")
@@ -224,6 +225,19 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         writableDatabase.insertOrThrow("exam_attempts", null, values)
         return token to startedAt
     }
+    fun saveAttemptAnswers(token: String, examId: Long, studentName: String, answers: JSONObject) {
+        val values = ContentValues().apply { put("answers_json", answers.toString()) }
+        val updated = writableDatabase.update("exam_attempts", values,
+            "token=? AND exam_id=? AND student_name=? COLLATE NOCASE AND submitted_at IS NULL AND expires_at>=?",
+            arrayOf(token, examId.toString(), studentName.trim(), (System.currentTimeMillis()-30_000L).toString()))
+        require(updated == 1) { "Sesi tidak aktif atau waktu ujian telah habis" }
+    }
+    fun loadAttemptAnswers(token: String, examId: Long, studentName: String): JSONObject =
+        readableDatabase.query("exam_attempts", arrayOf("answers_json"),
+            "token=? AND exam_id=? AND student_name=? COLLATE NOCASE AND submitted_at IS NULL",
+            arrayOf(token, examId.toString(), studentName.trim()), null, null, null).use { c ->
+            if (!c.moveToFirst()) JSONObject() else JSONObject(c.getString(0) ?: "{}")
+        }
     fun submitAnswers(token: String, examId: Long, studentName: String, answers: JSONObject): SubmissionResult {
         val db = writableDatabase
         db.beginTransaction()
