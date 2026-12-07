@@ -554,19 +554,33 @@ private fun TataUjianScreen(
                                 val student = results.firstOrNull { it.id == selectedSubmission }
                                 HorizontalDivider()
                                 Text("Detail laporan: ${student?.studentName ?: "Peserta"}",style=MaterialTheme.typography.titleMedium)
-                                Text("Nilai ${student?.score ?: 0} • ${if((student?.score ?: 0) >= minimum) "LULUS" else "TIDAK LULUS"}",style=MaterialTheme.typography.titleMedium,color=if((student?.score ?: 0) >= minimum) Color(0xFF16834A) else MaterialTheme.colorScheme.error)
+                                Text("Nilai ${student?.score ?: 0} • ${if(student?.isGraded==false) "MENUNGGU PENILAIAN ESAI" else if((student?.score ?: 0) >= minimum) "LULUS" else "TIDAK LULUS"}",style=MaterialTheme.typography.titleMedium,color=if(student?.isGraded==false) MaterialTheme.colorScheme.primary else if((student?.score ?: 0) >= minimum) Color(0xFF16834A) else MaterialTheme.colorScheme.error)
                                 OutlinedButton(onClick={ if(resultExam != null && student != null) message=exportStudentPdf(resultExam,student,reportDetails,minimum) },enabled=student != null,modifier=Modifier.fillMaxWidth()){Text("Ekspor laporan peserta ke PDF")}
-                                reportDetails.forEach { detail ->
-                                    Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFF5F7FA))) {
-                                        Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                                            Text("Soal ${detail.number}. ${detail.question}",style=MaterialTheme.typography.bodyLarge)
-                                            Text("Jawaban peserta: ${if(detail.selectedKey.isBlank()) "Belum dijawab" else detail.selectedKey + ". " + detail.selectedText}",color=if(detail.isCorrect) Color(0xFF16834A) else MaterialTheme.colorScheme.error)
-                                            Text("Jawaban benar: ${detail.correctKey}. ${detail.correctText}",color=Color(0xFF16834A))
-                                            Text(if(detail.isCorrect) "BENAR" else "SALAH",style=MaterialTheme.typography.labelSmall,color=if(detail.isCorrect) Color(0xFF16834A) else MaterialTheme.colorScheme.error)
-                                        }
-                                    }
-                                }
-                                TextButton(onClick={selectedSubmission=null;reportDetails=emptyList()},modifier=Modifier.fillMaxWidth()){Text("Tutup detail laporan")}
+                                 reportDetails.forEach { detail ->
+                                     Card(colors=CardDefaults.cardColors(containerColor=Color(0xFFF5F7FA))) {
+                                         Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                                             Text("Soal ${detail.number}. ${detail.question}",style=MaterialTheme.typography.bodyLarge)
+                                             if(detail.questionType=="ESSAY") {
+                                                 Text("JAWABAN ESAI • Maksimal ${detail.maxPoints} poin",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+                                                 Text(detail.selectedText,style=MaterialTheme.typography.bodyMedium)
+                                                 OutlinedTextField(value=essayGradeInputs[detail.questionId] ?: (detail.awardedPoints?.toString() ?: ""),onValueChange={essayGradeInputs=essayGradeInputs + (detail.questionId to it.filter(Char::isDigit).take(3))},label={Text("Nilai siswa (0-${detail.maxPoints})")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                                                 Button(onClick={
+                                                     try {
+                                                         val points=essayGradeInputs[detail.questionId]?.toIntOrNull() ?: throw IllegalArgumentException("Masukkan nilai esai terlebih dahulu.")
+                                                         gradeEssay(student!!.id,detail.questionId,points)
+                                                         reportDetails=loadSubmissionDetails(student.id);results=loadResults(student.examId)
+                                                         message="Nilai esai berhasil disimpan."
+                                                     } catch(e:Exception){message=e.message ?: "Gagal menyimpan nilai esai"}
+                                                 },enabled=student!=null && (essayGradeInputs[detail.questionId]?.toIntOrNull() ?: detail.awardedPoints ?: -1) in 0..detail.maxPoints,modifier=Modifier.fillMaxWidth()){Text(if(detail.awardedPoints==null) "Simpan nilai esai" else "Perbarui nilai esai")}
+                                                 Text(if(detail.awardedPoints==null) "Belum dinilai" else "Nilai: ${detail.awardedPoints}/${detail.maxPoints}",style=MaterialTheme.typography.labelSmall)
+                                             } else {
+                                                 Text("Jawaban peserta: ${if(detail.selectedKey.isBlank()) "Belum dijawab" else detail.selectedKey + ". " + detail.selectedText}",color=if(detail.isCorrect) Color(0xFF16834A) else MaterialTheme.colorScheme.error)
+                                                 Text("Jawaban benar: ${detail.correctKey}. ${detail.correctText}",color=Color(0xFF16834A))
+                                                 Text(if(detail.isCorrect) "BENAR" else "SALAH",style=MaterialTheme.typography.labelSmall,color=if(detail.isCorrect) Color(0xFF16834A) else MaterialTheme.colorScheme.error)
+                                             }
+                                         }
+                                     }
+                                 }
                             }
                             TextButton(onClick={resultsExam=null;results=emptyList();selectedSubmission=null;reportDetails=emptyList()},modifier=Modifier.fillMaxWidth()){Text("Tutup laporan")}
                         }
