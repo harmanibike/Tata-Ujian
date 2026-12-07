@@ -43,9 +43,9 @@ class MainActivity : ComponentActivity() {
                 getAddress = { localIpAddress() }, getServerState = { serverState() }, loadExams = { database.listExams() },
                 createExam = { t,s,c,d -> database.createExam(t,s,c,d) },
                 publishExam = { id,p -> database.setPublished(id,p) },
-                createQuestion = { id,q,a,b,c,d,key -> database.createQuestion(id,q,a,b,c,d,key) },
+                createQuestion = { id,q,a,b,c,d,key,type,points -> database.createQuestion(id,q,a,b,c,d,key,type,points) },
                 loadQuestions = { id -> database.listQuestions(id) },
-                updateQuestion = { id,q,a,b,c,d,key -> database.updateQuestion(id,q,a,b,c,d,key) },
+                updateQuestion = { id,q,a,b,c,d,key,type,points -> database.updateQuestion(id,q,a,b,c,d,key,type,points) },
                 deleteQuestion = { id -> database.deleteQuestion(id) },
                 updateExam = { id,t,s,c,d -> database.updateExam(id,t,s,c,d) },
                 deleteExam = { id -> database.deleteExam(id) },
@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
                 countQuestions = { id -> database.listQuestions(id).size },
                 loadResults = { id -> database.listSubmissions(id) },
                 loadSubmissionDetails = { id -> database.submissionDetails(id) },
+                gradeEssay = { submissionId, questionId, points -> database.gradeEssay(submissionId, questionId, points) },
                 exportStudentPdf = { exam, student, details, minimum -> exportPdf("Laporan_\${student.studentName}", buildStudentReport(exam, student, details, minimum)) },
                 exportSummaryPdf = { exam, rows, minimum -> exportPdf("Rekap_${exam.title}", buildSummaryReport(exam, rows, minimum)) },
                 loadSharedSessions = { database.listSharedSessions() },
@@ -193,9 +194,9 @@ private fun TataUjianScreen(
     onStart: () -> String, onStop: () -> Unit, getAddress: () -> String, getServerState: () -> Pair<Boolean,String>,
     loadExams: () -> List<ExamRecord>, createExam: (String,String,String,Int) -> Long,
     publishExam: (Long,Boolean) -> Unit,
-    createQuestion: (Long,String,String,String,String,String,String) -> Long,
+    createQuestion: (Long,String,String,String,String,String,String,String,Int) -> Long,
     loadQuestions: (Long) -> List<QuestionRecord>,
-    updateQuestion: (Long,String,String,String,String,String,String) -> Unit,
+    updateQuestion: (Long,String,String,String,String,String,String,String,Int) -> Unit,
     deleteQuestion: (Long) -> Unit,
     updateExam: (Long,String,String,String,Int) -> Unit,
     deleteExam: (Long) -> Unit,
@@ -203,6 +204,7 @@ private fun TataUjianScreen(
     countQuestions: (Long) -> Int,
     loadResults: (Long) -> List<SubmissionRecord>,
     loadSubmissionDetails: (Long) -> List<SubmissionAnswerDetail>,
+    gradeEssay: (Long,Long,Int) -> Unit,
     exportStudentPdf: (ExamRecord, SubmissionRecord, List<SubmissionAnswerDetail>, Int) -> String,
     exportSummaryPdf: (ExamRecord, List<SubmissionRecord>, Int) -> String,
     loadSharedSessions: () -> List<ExamDatabase.SharedSession>,
@@ -247,6 +249,9 @@ private fun TataUjianScreen(
     var optionC by remember { mutableStateOf("") }
     var optionD by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("A") }
+    var questionType by remember { mutableStateOf("MCQ") }
+    var maxPoints by remember { mutableStateOf("10") }
+    var essayGradeInputs by remember { mutableStateOf(mapOf<Long,String>()) }
     var bulkQuestions by remember { mutableStateOf("") }
     var bulkPreview by remember { mutableStateOf(emptyList<ParsedQuestion>()) }
     var resultsExam by remember { mutableStateOf<Long?>(null) }
@@ -539,7 +544,7 @@ private fun TataUjianScreen(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(item.studentName, style = MaterialTheme.typography.titleMedium)
-                                        Text("Benar ${item.correct}/${item.total} • Nilai ${item.score}", style = MaterialTheme.typography.bodySmall)
+                                        Text("Benar ${item.correct}/${item.total} • Nilai ${item.score}${if(item.isGraded) "" else " • Menunggu penilaian esai"}", style = MaterialTheme.typography.bodySmall)
                                         Text(if(item.score >= minimum) "LULUS" else "TIDAK LULUS", color=if(item.score >= minimum) Color(0xFF16834A) else MaterialTheme.colorScheme.error, style=MaterialTheme.typography.labelLarge)
                                     }
                                     OutlinedButton(onClick={selectedSubmission=item.id;reportDetails=loadSubmissionDetails(item.id)}) { Text("Lihat laporan") }
@@ -577,10 +582,10 @@ private fun TataUjianScreen(
                                 Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)) {
                                     Column(Modifier.fillMaxWidth().padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                                         Text("${index+1}. ${item.question}",style=MaterialTheme.typography.bodyMedium)
-                                        Text("Kunci: ${item.correctAnswer}",style=MaterialTheme.typography.bodySmall)
+                                        Text(if(item.questionType=="ESSAY") "ESAI • Maksimal ${item.maxPoints} poin" else "PILIHAN GANDA • Kunci: ${item.correctAnswer}",style=MaterialTheme.typography.bodySmall)
                                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                             TextButton(onClick={
-                                                editingQuestionId=item.id;question=item.question;optionA=item.optionA;optionB=item.optionB;optionC=item.optionC;optionD=item.optionD;answer=item.correctAnswer
+                                                editingQuestionId=item.id;question=item.question;optionA=item.optionA;optionB=item.optionB;optionC=item.optionC;optionD=item.optionD;answer=item.correctAnswer;questionType=item.questionType;maxPoints=item.maxPoints.toString()
                                             }){Text("Edit soal")}
                                             TextButton(onClick={deleteQuestionId=item.id}){Text("Hapus",color=MaterialTheme.colorScheme.error)}
                                         }
@@ -589,11 +594,21 @@ private fun TataUjianScreen(
                             }
                             HorizontalDivider()
                             Text(if(editingQuestionId==null) "Tambah soal baru" else "Edit soal",style=MaterialTheme.typography.titleMedium)
+                            Text("Jenis soal",style=MaterialTheme.typography.labelLarge)
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected=questionType=="MCQ",onClick={questionType="MCQ"},label={Text("Pilihan ganda")})
+                                FilterChip(selected=questionType=="ESSAY",onClick={questionType="ESSAY"},label={Text("Esai")})
+                            }
                             OutlinedTextField(question,{question=it},label={Text("Pertanyaan")},modifier=Modifier.fillMaxWidth(),minLines=2)
-                            OutlinedTextField(optionA,{optionA=it},label={Text("Pilihan A")},modifier=Modifier.fillMaxWidth())
-                            OutlinedTextField(optionB,{optionB=it},label={Text("Pilihan B")},modifier=Modifier.fillMaxWidth())
-                            OutlinedTextField(optionC,{optionC=it},label={Text("Pilihan C")},modifier=Modifier.fillMaxWidth())
-                            OutlinedTextField(optionD,{optionD=it},label={Text("Pilihan D")},modifier=Modifier.fillMaxWidth())
+                            if(questionType=="MCQ") {
+                                OutlinedTextField(optionA,{optionA=it},label={Text("Pilihan A")},modifier=Modifier.fillMaxWidth())
+                                OutlinedTextField(optionB,{optionB=it},label={Text("Pilihan B")},modifier=Modifier.fillMaxWidth())
+                                OutlinedTextField(optionC,{optionC=it},label={Text("Pilihan C")},modifier=Modifier.fillMaxWidth())
+                                OutlinedTextField(optionD,{optionD=it},label={Text("Pilihan D")},modifier=Modifier.fillMaxWidth())
+                            } else {
+                                OutlinedTextField(maxPoints,{maxPoints=it.filter(Char::isDigit).take(3)},label={Text("Nilai maksimal (1-100 poin)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                                Text("Siswa akan mengetik jawaban. Guru memberi nilai setelah ujian dikirim.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             Text("Impor banyak soal sekaligus", style=MaterialTheme.typography.titleMedium)
                             Text("Salin 30 soal atau lebih dari Word/Notepad, lalu tempel di sini. Setiap soal memakai nomor, pilihan A-D, dan Kunci: B.", style=MaterialTheme.typography.bodySmall)
                             OutlinedTextField(bulkQuestions,{bulkQuestions=it},label={Text("Tempel kumpulan soal")},modifier=Modifier.fillMaxWidth(),minLines=6,maxLines=14)
@@ -623,19 +638,21 @@ private fun TataUjianScreen(
                             }
                             HorizontalDivider()
                             Text("Input satu soal secara manual", style=MaterialTheme.typography.titleMedium)
-                            Text("Kunci jawaban")
-                            Row(horizontalArrangement=Arrangement.spacedBy(14.dp)) {
-                                listOf("A","B","C","D").forEach { key -> Row(verticalAlignment=Alignment.CenterVertically) { RadioButton(selected=answer==key,onClick={answer=key});Text(key) } }
+                            if(questionType=="MCQ") {
+                                Text("Kunci jawaban")
+                                Row(horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+                                    listOf("A","B","C","D").forEach { key -> Row(verticalAlignment=Alignment.CenterVertically) { RadioButton(selected=answer==key,onClick={answer=key});Text(key) } }
+                                }
                             }
                             Button(onClick={
                                 try {
-                                    if(editingQuestionId==null) createQuestion(selectedExam!!,question,optionA,optionB,optionC,optionD,answer)
-                                    else updateQuestion(editingQuestionId!!,question,optionA,optionB,optionC,optionD,answer)
+                                    if(editingQuestionId==null) createQuestion(selectedExam!!,question,optionA,optionB,optionC,optionD,answer,questionType,maxPoints.toIntOrNull() ?: 10)
+                                    else updateQuestion(editingQuestionId!!,question,optionA,optionB,optionC,optionD,answer,questionType,maxPoints.toIntOrNull() ?: 10)
                                     message=if(editingQuestionId==null) "Soal berhasil disimpan." else "Soal berhasil diperbarui."
-                                    editingQuestionId=null;question="";optionA="";optionB="";optionC="";optionD="";managedQuestions=loadQuestions(selectedExam!!);refreshExams()
+                                    editingQuestionId=null;question="";optionA="";optionB="";optionC="";optionD="";questionType="MCQ";maxPoints="10";answer="A";managedQuestions=loadQuestions(selectedExam!!);refreshExams()
                                 } catch(e:Exception){message=e.message ?: "Gagal menyimpan soal"}
-                            },enabled=question.isNotBlank() && listOf(optionA,optionB,optionC,optionD).all{it.isNotBlank()},modifier=Modifier.fillMaxWidth()){Text(if(editingQuestionId==null) "Simpan Soal" else "Simpan Perubahan")}
-                            TextButton(onClick={selectedExam=null;editingQuestionId=null;question="";optionA="";optionB="";optionC="";optionD=""},modifier=Modifier.fillMaxWidth()){Text("Tutup pengelolaan soal")}
+                            },enabled=question.isNotBlank() && (if(questionType=="MCQ") listOf(optionA,optionB,optionC,optionD).all{it.isNotBlank()} else (maxPoints.toIntOrNull()?:0) in 1..100),modifier=Modifier.fillMaxWidth()){Text(if(editingQuestionId==null) "Simpan Soal" else "Simpan Perubahan")}
+                            TextButton(onClick={selectedExam=null;editingQuestionId=null;question="";optionA="";optionB="";optionC="";optionD="";questionType="MCQ";maxPoints="10"},modifier=Modifier.fillMaxWidth()){Text("Tutup pengelolaan soal")}
                         }
                     }
                 }
