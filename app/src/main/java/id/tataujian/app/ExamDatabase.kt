@@ -14,7 +14,7 @@ data class SubmissionRecord(val id: Long, val examId: Long, val studentName: Str
 data class SubmissionAnswerDetail(val number: Int, val question: String, val selectedKey: String, val selectedText: String, val correctKey: String, val correctText: String, val isCorrect: Boolean)
 data class SharedStudentProgress(val studentName: String, val subject: String, val examTitle: String, val status: String, val score: Int?)
 
-class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 9) {
+class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 10) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE exams (
             id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT NOT NULL DEFAULT 'Umum', access_code TEXT NOT NULL UNIQUE,
@@ -44,7 +44,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
     private fun createAttemptsTable(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS exam_attempts (
             token TEXT PRIMARY KEY, exam_id INTEGER NOT NULL, student_name TEXT NOT NULL,
-            started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, submitted_at INTEGER, answers_json TEXT NOT NULL DEFAULT '{}'
+            started_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, submitted_at INTEGER, answers_json TEXT NOT NULL DEFAULT '{}', auto_submitted INTEGER NOT NULL DEFAULT 0
         )""")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -56,6 +56,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         if (oldVersion < 7) createSharedAttemptLinks(db)
         if (oldVersion < 8) createSharedAttemptLinks(db)
         if (oldVersion < 9) db.execSQL("ALTER TABLE exam_attempts ADD COLUMN answers_json TEXT NOT NULL DEFAULT '{}'")
+        if (oldVersion < 10) db.execSQL("ALTER TABLE exam_attempts ADD COLUMN auto_submitted INTEGER NOT NULL DEFAULT 0")
     }
     private fun createSharedSessionTables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS shared_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, access_code TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'DRAFT', started_at INTEGER, created_at INTEGER NOT NULL)")
@@ -143,7 +144,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         val out = mutableListOf<SharedStudentProgress>()
         val now = System.currentTimeMillis()
         readableDatabase.rawQuery("""
-            SELECT t.student_name,e.subject,e.title,t.expires_at,t.submitted_at,s.score
+            SELECT t.student_name,e.subject,e.title,t.expires_at,t.submitted_at,s.score,t.auto_submitted
             FROM session_attempt_links l
             JOIN exam_attempts t ON t.token=l.attempt_token
             JOIN exams e ON e.id=t.exam_id
@@ -238,7 +239,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
             arrayOf(token, examId.toString(), studentName.trim()), null, null, null).use { c ->
             if (!c.moveToFirst()) JSONObject() else JSONObject(c.getString(0) ?: "{}")
         }
-    fun submitAnswers(token: String, examId: Long, studentName: String, answers: JSONObject): SubmissionResult {
+    fun submitAnswers(token: String, examId: Long, studentName: String, answers: JSONObject, autoSubmitted: Boolean = false): SubmissionResult {
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -250,6 +251,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
             require(attempt.first == examId && attempt.second.equals(studentName.trim(), true)) { "Sesi ujian tidak cocok" }
             require(attempt.third.second == null) { "Jawaban untuk sesi ini sudah pernah dikirim" }
             require(System.currentTimeMillis() <= attempt.third.first + 30_000L) { "Waktu ujian telah habis" }
+            if (autoSubmitted) require(System.currentTimeMillis() >= attempt.third.first - 2_000L) { "Pengiriman otomatis hanya dapat dilakukan saat waktu habis" }
             val questions = listQuestions(examId)
             require(questions.isNotEmpty()) { "Ujian belum memiliki soal" }
             var correct = 0
@@ -261,7 +263,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
                 put("correct_count", correct); put("total_questions", questions.size); put("score", score); put("submitted_at", now)
             }
             val id = db.insertOrThrow("submissions", null, values)
-            val update = ContentValues().apply { put("submitted_at", now) }
+            val update = ContentValues().apply { put("submitted_at", now); put("auto_submitted", if (autoSubmitted) 1 else 0) }
             require(db.update("exam_attempts", update, "token = ? AND submitted_at IS NULL", arrayOf(token)) == 1) { "Sesi sudah ditutup" }
             db.setTransactionSuccessful()
             return SubmissionResult(id, score, correct, questions.size)
