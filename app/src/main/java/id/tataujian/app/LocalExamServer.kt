@@ -110,7 +110,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 require(name.length in 2..60) { "Nama peserta tidak valid" }
                 require(token.length == 36) { "Token sesi tidak valid" }
                 val answers = body.optJSONObject("answers") ?: JSONObject()
-                val result = database.submitAnswers(token, examId, name, answers)
+                val result = database.submitAnswers(token, examId, name, answers, body.optBoolean("autoSubmit", false))
                 val review = JSONArray()
                 database.listQuestions(examId).forEach { q ->
                     val selected = answers.optString(q.id.toString(), "").uppercase()
