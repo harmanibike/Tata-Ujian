@@ -647,7 +647,7 @@ private fun TataUjianScreen(
                                 if (bulkPreview.size > 3) Text("dan ${bulkPreview.size-3} soal lainnya…", style=MaterialTheme.typography.bodySmall)
                                 Button(onClick={
                                     try {
-                                        bulkPreview.forEach { item -> createQuestion(selectedExam!!,item.question,item.a,item.b,item.c,item.d,item.key) }
+                                        bulkPreview.forEach { item -> createQuestion(selectedExam!!,item.question,item.a,item.b,item.c,item.d,item.key,"MCQ",1) }
                                         message="${bulkPreview.size} soal berhasil disimpan."
                                         bulkPreview=emptyList()
                                         bulkQuestions=""
