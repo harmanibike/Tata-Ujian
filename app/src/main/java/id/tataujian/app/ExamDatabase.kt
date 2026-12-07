@@ -186,11 +186,24 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         return writableDatabase.insertOrThrow("exams", null, values)
     }
 
+    private fun requireExamEditable(examId: Long) {
+        val published = readableDatabase.query("exams", arrayOf("is_published"), "id=?", arrayOf(examId.toString()), null, null, null).use {
+            if (!it.moveToFirst()) throw IllegalArgumentException("Ujian tidak ditemukan")
+            it.getInt(0) == 1
+        }
+        require(!published) { "Tarik publikasi ujian terlebih dahulu sebelum mengubah soal atau data ujian." }
+        val hasHistory = readableDatabase.rawQuery(
+            "SELECT 1 FROM submissions WHERE exam_id=? UNION ALL SELECT 1 FROM exam_attempts WHERE exam_id=? LIMIT 1",
+            arrayOf(examId.toString(), examId.toString())
+        ).use { it.moveToFirst() }
+        require(!hasHistory) { "Ujian sudah memiliki riwayat pengerjaan. Duplikasi ujian jika ingin mengubah soal agar laporan lama tetap akurat." }
+    }
     fun updateExam(id: Long, title: String, subject: String, accessCode: String, durationMinutes: Int) {
         require(title.isNotBlank()) { "Judul ujian wajib diisi" }
         require(subject.isNotBlank()) { "Mata pelajaran wajib dipilih" }
         require(accessCode.matches(Regex("[A-Za-z0-9]{4,12}"))) { "Kode harus 4-12 karakter alfanumerik" }
         require(durationMinutes in 1..600) { "Durasi harus 1-600 menit" }
+        requireExamEditable(id)
         val values = ContentValues().apply {
             put("title", title.trim()); put("subject", subject.trim()); put("access_code", accessCode.uppercase())
             put("duration_minutes", durationMinutes)
@@ -217,6 +230,11 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         } finally { db.endTransaction() }
     }
     fun updateQuestion(id: Long, question: String, a: String, b: String, c: String, d: String, correct: String) {
+        val examId = readableDatabase.query("questions", arrayOf("exam_id"), "id=?", arrayOf(id.toString()), null, null, null).use {
+            if (!it.moveToFirst()) throw IllegalArgumentException("Soal tidak ditemukan")
+            it.getLong(0)
+        }
+        requireExamEditable(examId)
         require(question.isNotBlank()) { "Pertanyaan wajib diisi" }
         require(listOf(a,b,c,d).all { it.isNotBlank() }) { "Semua pilihan jawaban wajib diisi" }
         require(correct in listOf("A","B","C","D")) { "Kunci jawaban tidak valid" }
@@ -227,6 +245,11 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         require(writableDatabase.update("questions", values, "id=?", arrayOf(id.toString())) == 1) { "Soal tidak ditemukan" }
     }
     fun deleteQuestion(id: Long) {
+        val examId = readableDatabase.query("questions", arrayOf("exam_id"), "id=?", arrayOf(id.toString()), null, null, null).use {
+            if (!it.moveToFirst()) throw IllegalArgumentException("Soal tidak ditemukan")
+            it.getLong(0)
+        }
+        requireExamEditable(examId)
         require(writableDatabase.delete("questions", "id=?", arrayOf(id.toString())) == 1) { "Soal tidak ditemukan" }
     }
     fun endSharedSession(sessionId: Long, cancelled: Boolean = false) {
@@ -260,6 +283,7 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
     }
 
     fun createQuestion(examId: Long, question: String, a: String, b: String, c: String, d: String, correct: String): Long {
+        requireExamEditable(examId)
         require(question.isNotBlank()) { "Pertanyaan wajib diisi" }
         require(listOf(a,b,c,d).all { it.isNotBlank() }) { "Semua pilihan jawaban wajib diisi" }
         require(correct in listOf("A","B","C","D")) { "Kunci jawaban tidak valid" }
