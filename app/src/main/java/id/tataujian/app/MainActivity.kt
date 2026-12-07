@@ -606,27 +606,89 @@ private fun TataUjianScreen(
                         dismissButton={TextButton(onClick={editingExamId=null}){Text("Batal")}})
                 }
                 deleteExamId?.let { id ->
-                    AlertDialog(onDismissRequest={deleteExamId=null},title={Text("Hapus ujian?")},
-                        text={Text("Seluruh soal, hasil, dan riwayat percobaan ujian ini akan dihapus permanen.")},
-                        confirmButton={TextButton(onClick={try { deleteExam(id);deleteExamId=null;refreshExams();message="Ujian dan seluruh datanya dihapus." } catch(e:Exception){deleteExamId=null;message=e.message ?: "Gagal menghapus ujian"})}){Text("Hapus",color=MaterialTheme.colorScheme.error)}},
-                        dismissButton={TextButton(onClick={deleteExamId=null}){Text("Batal")}})
+                    AlertDialog(
+                        onDismissRequest = { deleteExamId = null },
+                        title = { Text("Hapus ujian?") },
+                        text = { Text("Seluruh soal, hasil, dan riwayat percobaan ujian ini akan dihapus permanen.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                try {
+                                    deleteExam(id)
+                                    deleteExamId = null
+                                    refreshExams()
+                                    message = "Ujian dan seluruh datanya dihapus."
+                                } catch (e: Exception) {
+                                    deleteExamId = null
+                                    message = e.message ?: "Gagal menghapus ujian"
+                                }
+                            }) { Text("Hapus", color = MaterialTheme.colorScheme.error) }
+                        },
+                        dismissButton = { TextButton(onClick = { deleteExamId = null }) { Text("Batal") } }
+                    )
                 }
                 deleteQuestionId?.let { id ->
-                    AlertDialog(onDismissRequest={deleteQuestionId=null},title={Text("Hapus soal?")},text={Text("Soal ini akan dihapus dari ujian.")},
-                        confirmButton={TextButton(onClick={try { deleteQuestion(id);deleteQuestionId=null;managedQuestions=selectedExam?.let{loadQuestions(it)} ?: emptyList();refreshExams();message="Soal dihapus." } catch(e:Exception){deleteQuestionId=null;message=e.message ?: "Gagal menghapus soal"})}){Text("Hapus",color=MaterialTheme.colorScheme.error)}},
-                        dismissButton={TextButton(onClick={deleteQuestionId=null}){Text("Batal")}})
+                    AlertDialog(
+                        onDismissRequest = { deleteQuestionId = null },
+                        title = { Text("Hapus soal?") },
+                        text = { Text("Soal ini akan dihapus dari ujian.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                try {
+                                    deleteQuestion(id)
+                                    deleteQuestionId = null
+                                    managedQuestions = selectedExam?.let { loadQuestions(it) } ?: emptyList()
+                                    refreshExams()
+                                    message = "Soal dihapus."
+                                } catch (e: Exception) {
+                                    deleteQuestionId = null
+                                    message = e.message ?: "Gagal menghapus soal"
+                                }
+                            }) { Text("Hapus", color = MaterialTheme.colorScheme.error) }
+                        },
+                        dismissButton = { TextButton(onClick = { deleteQuestionId = null }) { Text("Batal") } }
+                    )
                 }
                 closeSessionId?.let { id ->
-                    AlertDialog(onDismissRequest={closeSessionId=null},title={Text("Akhiri sesi bersama?")},
-                        text={Text("Peserta baru tidak dapat masuk lagi. Peserta yang sudah mulai tetap dapat mengirim jawaban sampai batas waktunya.")},
-                        confirmButton={TextButton(onClick={try { endSharedSession(id,false);closeSessionId=null;sharedSessions=loadSharedSessions();message="Sesi berhasil diakhiri." } catch(e:Exception){closeSessionId=null;message=e.message ?: "Gagal mengakhiri sesi"})}){Text("Akhiri")}},
-                        dismissButton={TextButton(onClick={closeSessionId=null}){Text("Batal")}})
+                    AlertDialog(
+                        onDismissRequest = { closeSessionId = null },
+                        title = { Text("Akhiri sesi bersama?") },
+                        text = { Text("Peserta baru tidak dapat masuk lagi. Peserta yang sudah mulai tetap dapat mengirim jawaban sampai batas waktunya.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                try {
+                                    endSharedSession(id, false)
+                                    closeSessionId = null
+                                    sharedSessions = loadSharedSessions()
+                                    message = "Sesi berhasil diakhiri."
+                                } catch (e: Exception) {
+                                    closeSessionId = null
+                                    message = e.message ?: "Gagal mengakhiri sesi"
+                                }
+                            }) { Text("Akhiri") }
+                        },
+                        dismissButton = { TextButton(onClick = { closeSessionId = null }) { Text("Batal") } }
+                    )
                 }
                 cancelSessionId?.let { id ->
-                    AlertDialog(onDismissRequest={cancelSessionId=null},title={Text("Batalkan sesi?")},
-                        text={Text("Sesi draft ini akan dibatalkan dan tidak dapat digunakan peserta.")},
-                        confirmButton={TextButton(onClick={try { endSharedSession(id,true);cancelSessionId=null;sharedSessions=loadSharedSessions();message="Sesi dibatalkan." } catch(e:Exception){cancelSessionId=null;message=e.message ?: "Gagal membatalkan sesi"})}){Text("Batalkan",color=MaterialTheme.colorScheme.error)}},
-                        dismissButton={TextButton(onClick={cancelSessionId=null}){Text("Kembali")}})
+                    AlertDialog(
+                        onDismissRequest = { cancelSessionId = null },
+                        title = { Text("Batalkan sesi?") },
+                        text = { Text("Sesi draft ini akan dibatalkan dan tidak dapat digunakan peserta.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                try {
+                                    endSharedSession(id, true)
+                                    cancelSessionId = null
+                                    sharedSessions = loadSharedSessions()
+                                    message = "Sesi dibatalkan."
+                                } catch (e: Exception) {
+                                    cancelSessionId = null
+                                    message = e.message ?: "Gagal membatalkan sesi"
+                                }
+                            }) { Text("Batalkan", color = MaterialTheme.colorScheme.error) }
+                        },
+                        dismissButton = { TextButton(onClick = { cancelSessionId = null }) { Text("Kembali") } }
+                    )
                 }
             }
         }
