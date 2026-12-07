@@ -24,11 +24,12 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 val examId = body.optLong("examId")
                 val name = body.optString("name").trim()
                 val code = body.optString("code").trim()
+                val resumeToken = body.optString("resumeToken").trim().takeIf { it.isNotBlank() }
                 require(name.length in 2..60) { "Nama peserta harus 2-60 karakter" }
                 val exam = database.publishedExam(examId, code) ?: throw IllegalArgumentException("Kode ujian salah atau ujian tidak tersedia")
                 val questions = database.listQuestions(exam.id)
                 require(questions.isNotEmpty()) { "Ujian belum memiliki soal" }
-                val attempt = database.startOrResumeDirectAttempt(exam.id, name, exam.durationMinutes)
+                val attempt = database.startOrResumeDirectAttempt(exam.id, name, exam.durationMinutes, resumeToken)
                 val items = JSONArray()
                 questions.forEach { q ->
                     items.put(JSONObject().apply {
@@ -225,7 +226,11 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
         function beginExam(data,name){exam={...data,name};$('loginCard').hidden=true;$('sharedCard').hidden=true;$('directCard').hidden=true;$('examCard').hidden=false;$('examTitle').textContent=(data.subject?data.subject+' • ':'')+data.title;renderQuestions(data);}
         async function startExam(){
           $('loginError').textContent='';const name=$('studentName').value.trim(),code=$('accessCode').value.trim();
-          try{const r=await fetch('/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({examId:selected,name,code})});const data=await r.json();if(!r.ok)throw Error(data.error||'Gagal masuk');
+          const recoveryKey='tata-ujian-token-'+selected+'-'+name.toLowerCase();
+          let resumeToken='';try{resumeToken=localStorage.getItem(recoveryKey)||'';}catch(e){}
+          try{const r=await fetch('/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({examId:selected,name,code,resumeToken})});const data=await r.json();if(!r.ok)throw Error(data.error||'Gagal masuk');
+            try{localStorage.setItem(recoveryKey,data.attemptToken);}catch(e){}
+            data.recoveryKey=recoveryKey;
             beginExam(data,name);const offset=data.serverNow-Date.now();seconds=Math.max(0,Math.ceil((data.expiresAt-(Date.now()+offset))/1000));startClock();
           }catch(e){$('loginError').textContent=e.message;}
         }
@@ -261,7 +266,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
               }catch(e){lastError=e;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,900));}
             }
             if(lastError)throw lastError;
-            try{localStorage.removeItem(draftKey());}catch(e){}
+            try{localStorage.removeItem(draftKey());if(exam.recoveryKey)localStorage.removeItem(exam.recoveryKey);}catch(e){}
             reviewData=data.review||[];resultData=data;$('examCard').hidden=true;$('resultCard').hidden=false;
             $('result').innerHTML='<p><strong>'+esc(data.subject)+' • '+esc(data.examTitle)+'</strong></p><h2>Nilai: '+data.score+'</h2><p>Jawaban benar: '+data.correct+' dari '+data.total+' soal.</p><p class="muted">'+(autoSubmit?'Waktu habis. Jawaban yang sudah diisi berhasil dikirim otomatis.':'Jawaban telah tersimpan.')+' Soal kosong dihitung belum dijawab.</p>'+
               reviewData.map((q,i)=>{const ok=q.selected===q.correct;return '<div class="'+(!q.selected?'wrong':ok?'correct':'wrong')+'"><strong>'+(i+1)+'. '+esc(q.question)+'</strong><p>Jawaban Anda: '+(q.selected?esc(q.selected)+'. '+esc(q.options[q.selected.charCodeAt(0)-65]):'Tidak dijawab')+'</p><p>Kunci: '+esc(q.correct)+'. '+esc(q.correctText)+'</p><strong>'+(!q.selected?'BELUM DIJAWAB':ok?'BENAR':'SALAH')+'</strong></div>';}).join('');
