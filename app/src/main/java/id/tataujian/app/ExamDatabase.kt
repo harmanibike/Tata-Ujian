@@ -12,6 +12,7 @@ data class QuestionRecord(val id: Long, val examId: Long, val question: String, 
 data class SubmissionResult(val id: Long, val score: Int, val correct: Int, val total: Int)
 data class SubmissionRecord(val id: Long, val examId: Long, val studentName: String, val correct: Int, val total: Int, val score: Int, val submittedAt: Long)
 data class SubmissionAnswerDetail(val number: Int, val question: String, val selectedKey: String, val selectedText: String, val correctKey: String, val correctText: String, val isCorrect: Boolean)
+data class SharedStudentProgress(val studentName: String, val subject: String, val examTitle: String, val status: String, val score: Int?)
 
 class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db", null, 7) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -104,9 +105,14 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
         require(listExams().any { it.id == examId && it.isPublished && listQuestions(it.id).isNotEmpty() }) { "Pilih ujian yang sudah dipublikasikan dan memiliki soal" }
         val session = getSharedSession(sessionId) ?: throw IllegalArgumentException("Sesi tidak ditemukan")
         require(session.status == "DRAFT") { "Penugasan tidak dapat diubah setelah sesi dimulai" }
-        writableDatabase.insertWithOnConflict("session_assignments", null, ContentValues().apply {
+        val duplicate = readableDatabase.rawQuery(
+            "SELECT 1 FROM session_assignments WHERE session_id=? AND student_name=? COLLATE NOCASE LIMIT 1",
+            arrayOf(sessionId.toString(), studentName.trim())
+        ).use { it.moveToFirst() }
+        require(!duplicate) { "Nama siswa sudah terdaftar pada sesi ini. Gunakan satu nama unik untuk setiap peserta." }
+        writableDatabase.insertOrThrow("session_assignments", null, ContentValues().apply {
             put("session_id", sessionId); put("student_name", studentName.trim()); put("exam_id", examId)
-        }, SQLiteDatabase.CONFLICT_REPLACE)
+        })
     }
     fun listSharedSessions(): List<SharedSession> {
         val out = mutableListOf<SharedSession>()
@@ -126,9 +132,38 @@ class ExamDatabase(context: Context) : SQLiteOpenHelper(context, "tata_ujian.db"
     fun startSharedSession(sessionId: Long) {
         val assignments = listSessionAssignments(sessionId)
         require(assignments.isNotEmpty()) { "Tambahkan peserta dan mata pelajarannya terlebih dahulu" }
+        require(assignments.all { a -> listExams().any { it.id == a.examId && it.isPublished } }) { "Semua ujian yang ditugaskan harus masih dipublikasikan" }
         require(assignments.all { a -> listQuestions(a.examId).isNotEmpty() }) { "Ada ujian yang belum memiliki soal" }
+        require(assignments.map { it.studentName.trim().lowercase() }.distinct().size == assignments.size) { "Ada nama peserta yang sama. Periksa daftar siswa." }
         val values = ContentValues().apply { put("status", "RUNNING"); put("started_at", System.currentTimeMillis()) }
         require(writableDatabase.update("shared_sessions", values, "id=? AND status='DRAFT'", arrayOf(sessionId.toString())) == 1) { "Sesi sudah dimulai atau tidak ditemukan" }
+    }
+    fun listSharedProgress(sessionId: Long): List<SharedStudentProgress> {
+        val out = mutableListOf<SharedStudentProgress>()
+        val now = System.currentTimeMillis()
+        readableDatabase.rawQuery("""
+            SELECT a.student_name,e.subject,e.title,t.expires_at,t.submitted_at,s.score
+            FROM session_assignments a
+            JOIN exams e ON e.id=a.exam_id
+            LEFT JOIN session_attempt_links l ON l.session_id=a.session_id AND l.student_name=a.student_name COLLATE NOCASE
+            LEFT JOIN exam_attempts t ON t.token=l.attempt_token
+            LEFT JOIN submissions s ON s.exam_id=t.exam_id AND s.student_name=t.student_name COLLATE NOCASE AND s.submitted_at=t.submitted_at
+            WHERE a.session_id=? ORDER BY a.student_name COLLATE NOCASE
+        """.trimIndent(), arrayOf(sessionId.toString())).use { c ->
+            while (c.moveToNext()) {
+                val submitted = if (c.isNull(4)) null else c.getLong(4)
+                val expires = if (c.isNull(3)) null else c.getLong(3)
+                val status = when {
+                    submitted != null -> "Selesai"
+                    expires != null && now > expires + 30_000L -> "Waktu habis"
+                    expires != null -> "Sedang mengerjakan"
+                    else -> "Belum mulai"
+                }
+                out += SharedStudentProgress(c.getString(0), c.getString(1), c.getString(2), status,
+                    if (c.isNull(5)) null else c.getInt(5))
+            }
+        }
+        return out
     }
     fun assignedExam(sessionCode: String, studentName: String): Pair<SharedSession, ExamRecord>? {
         val session = listSharedSessions().firstOrNull { it.accessCode.equals(sessionCode.trim(), true) && it.status == "RUNNING" } ?: return null
