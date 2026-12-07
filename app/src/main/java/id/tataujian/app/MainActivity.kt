@@ -346,7 +346,7 @@ private fun TataUjianScreen(
                 }
                 }
                 if (page == "shared") {
-                Text("Ujian bersama multi-mata-pelajaran", style = MaterialTheme.typography.titleLarge)
+                Text("Ujian Bersama • Pilihan Mandiri", style = MaterialTheme.typography.titleLarge)
                 Card {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Text("1. Buat sesi bersama", style = MaterialTheme.typography.titleMedium)
@@ -357,7 +357,7 @@ private fun TataUjianScreen(
                             catch(e:Exception){message=e.message ?: "Gagal membuat sesi"}
                         },enabled=sharedTitle.isNotBlank() && sharedCode.length in 4..12,modifier=Modifier.fillMaxWidth()){Text("Buat Sesi")}
                         HorizontalDivider()
-                        Text("2. Pilih sesi untuk mengatur peserta", style = MaterialTheme.typography.titleMedium)
+                        Text("2. Kelola sesi ujian bersama", style = MaterialTheme.typography.titleMedium)
                         sharedSessions.forEach { shared ->
                             Card(colors=CardDefaults.cardColors(containerColor=if(selectedSharedSession==shared.id) Color(0xFFEAF1FA) else MaterialTheme.colorScheme.surfaceVariant)) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
@@ -365,7 +365,8 @@ private fun TataUjianScreen(
                                     Text("Kode: ${shared.accessCode} • Status: ${if(shared.status=="RUNNING") "SUDAH DIMULAI" else "DRAFT"}")
                                     OutlinedButton(onClick={selectedSharedSession=shared.id;sharedAssignments=loadSharedAssignments(shared.id);sharedProgress=loadSharedProgress(shared.id)},modifier=Modifier.fillMaxWidth()){Text(if(shared.status=="DRAFT") "Atur peserta dan mapel" else "Lihat perkembangan peserta")}
                                     if(selectedSharedSession==shared.id && shared.status=="RUNNING") {
-                                        Text("Perkembangan peserta",style=MaterialTheme.typography.titleSmall)
+                                        Text("Perkembangan peserta yang sudah masuk",style=MaterialTheme.typography.titleSmall)
+                                        Text("Siswa yang belum masuk belum muncul dalam daftar karena tidak ada pendaftaran nama di awal.",style=MaterialTheme.typography.bodySmall)
                                         Text("Selesai: ${sharedProgress.count { it.status == "Selesai" }} dari ${sharedProgress.size} peserta")
                                         sharedProgress.forEach { p ->
                                             Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)) {
@@ -380,24 +381,16 @@ private fun TataUjianScreen(
                                         OutlinedButton(onClick={sharedProgress=loadSharedProgress(shared.id)},modifier=Modifier.fillMaxWidth()){Text("Perbarui status peserta")}
                                     }
                                     if(selectedSharedSession==shared.id && shared.status=="DRAFT") {
-                                        Text("3. Tugaskan mata pelajaran setiap siswa",style=MaterialTheme.typography.titleSmall)
-                                        OutlinedTextField(assignedStudentName,{assignedStudentName=it},label={Text("Nama siswa")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-                                        exams.filter { it.isPublished && countQuestions(it.id)>0 }.forEach { e ->
-                                            Row(verticalAlignment=Alignment.CenterVertically) {
-                                                RadioButton(selected=assignedExamId==e.id,onClick={assignedExamId=e.id})
-                                                Column { Text(e.subject); Text(e.title,style=MaterialTheme.typography.bodySmall) }
-                                            }
+                                        Text("3. Pilihan ujian untuk siswa",style=MaterialTheme.typography.titleSmall)
+                                        Text("Guru tidak perlu membuat daftar nama atau membagi mapel per siswa. Semua ujian yang sudah dipublikasikan dan memiliki soal akan tampil sebagai pilihan bagi siswa.",style=MaterialTheme.typography.bodyMedium)
+                                        val availableSharedExams = exams.filter { it.isPublished && countQuestions(it.id)>0 }
+                                        availableSharedExams.forEach { e ->
+                                            Text("• ${e.subject} — ${e.title} (${countQuestions(e.id)} soal)",style=MaterialTheme.typography.bodySmall)
                                         }
                                         Button(onClick={
-                                            try { assignSharedStudent(shared.id,assignedStudentName,assignedExamId!!);assignedStudentName="";sharedAssignments=loadSharedAssignments(shared.id);message="Penugasan siswa berhasil disimpan." }
-                                            catch(e:Exception){message=e.message ?: "Gagal menyimpan penugasan"}
-                                        },enabled=assignedStudentName.trim().length>=2 && assignedExamId!=null,modifier=Modifier.fillMaxWidth()){Text("Simpan Penugasan Siswa")}
-                                        Text("Daftar penugasan (${sharedAssignments.size})",style=MaterialTheme.typography.titleSmall)
-                                        sharedAssignments.forEach { a -> Text("• ${a.studentName} — ${a.subject} (${a.examTitle})") }
-                                        Button(onClick={
-                                            try { startSharedSession(shared.id);sharedSessions=loadSharedSessions();message="Sesi dimulai. Semua peserta dapat masuk dengan nama dan kode sesi." }
+                                            try { startSharedSession(shared.id);sharedSessions=loadSharedSessions();message="Sesi dimulai. Siswa dapat masuk dengan nama sendiri, kode sesi, lalu memilih satu mata pelajaran." }
                                             catch(e:Exception){message=e.message ?: "Gagal memulai sesi"}
-                                        },enabled=sharedAssignments.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text("MULAI UJIAN SERENTAK")}
+                                        },enabled=availableSharedExams.isNotEmpty(),modifier=Modifier.fillMaxWidth()){Text("MULAI UJIAN BERSAMA")}
                                     }
                                 }
                             }
