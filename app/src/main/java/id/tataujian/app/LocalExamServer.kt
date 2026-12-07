@@ -78,7 +78,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 val items = JSONArray()
                 questions.forEach { q ->
                     items.put(JSONObject().apply {
-                        put("id", q.id); put("question", q.question)
+                        put("id", q.id); put("question", q.question); put("type", q.questionType); put("maxPoints", q.maxPoints)
                         put("options", JSONArray().put(q.optionA).put(q.optionB).put(q.optionC).put(q.optionD))
                     })
                 }
