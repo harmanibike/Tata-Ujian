@@ -382,7 +382,7 @@ private fun TataUjianScreen(
                                             listOf(
                                                 Triple("Berjalan",sharedProgress.count { it.status == "Sedang mengerjakan" },Color(0xFF2463A5)),
                                                 Triple("Selesai",sharedProgress.count { it.status == "Selesai" },Color(0xFF16834A)),
-                                                Triple("Waktu habis",sharedProgress.count { it.status == "Waktu habis" },MaterialTheme.colorScheme.error)
+                                                Triple("Waktu habis",sharedProgress.count { it.status == "Waktu habis" || it.status == "Selesai – Waktu Habis" },MaterialTheme.colorScheme.error)
                                             ).forEach { item ->
                                                 Card(Modifier.weight(1f),colors=CardDefaults.cardColors(containerColor=item.third.copy(alpha=0.10f))) {
                                                     Column(Modifier.padding(8.dp)) {
@@ -399,7 +399,7 @@ private fun TataUjianScreen(
                                                     Text(p.studentName,style=MaterialTheme.typography.titleSmall)
                                                     Text("${p.subject} • ${p.examTitle}",style=MaterialTheme.typography.bodySmall)
                                                     Text(if(p.score != null) "${p.status} • Nilai: ${p.score}" else p.status,
-                                                        color=when(p.status) { "Selesai" -> Color(0xFF16834A); "Waktu habis" -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.onSurface })
+                                                        color=when(p.status) { "Selesai" -> Color(0xFF16834A); "Waktu habis", "Selesai – Waktu Habis" -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.onSurface })
                                                 }
                                             }
                                         }
