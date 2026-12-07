@@ -226,7 +226,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
         async function startExam(){
           $('loginError').textContent='';const name=$('studentName').value.trim(),code=$('accessCode').value.trim();
           try{const r=await fetch('/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({examId:selected,name,code})});const data=await r.json();if(!r.ok)throw Error(data.error||'Gagal masuk');
-            beginExam(data,name);seconds=data.durationMinutes*60;startClock();
+            beginExam(data,name);const offset=data.serverNow-Date.now();seconds=Math.max(0,Math.ceil((data.expiresAt-(Date.now()+offset))/1000));startClock();
           }catch(e){$('loginError').textContent=e.message;}
         }
         async function loadSharedChoices(){
