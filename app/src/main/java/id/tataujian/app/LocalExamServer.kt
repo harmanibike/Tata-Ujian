@@ -125,7 +125,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 }
                 val examRecord = database.listExams().firstOrNull { it.id == examId }
                 json(Response.Status.OK, JSONObject().put("submissionId", result.id).put("score", result.score)
-                    .put("correct", result.correct).put("total", result.total).put("graded", !database.listSubmissions(examId).firstOrNull { it.id == result.id }?.isGraded.let { it == false })
+                    .put("correct", result.correct).put("total", result.total).put("graded", database.listSubmissions(examId).firstOrNull { it.id == result.id }?.isGraded ?: true)
                     .put("examTitle", examRecord?.title ?: "Ujian").put("subject", examRecord?.subject ?: "")
                     .put("review", review))
             } catch (e: Exception) {
