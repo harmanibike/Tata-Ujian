@@ -42,16 +42,34 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 json(Response.Status.BAD_REQUEST, JSONObject().put("error", e.message ?: "Tidak dapat memulai ujian"))
             }
         }
+        if (session.uri == "/api/session-exams" && session.method == Method.GET) {
+            return try {
+                val code = session.parameters["code"]?.firstOrNull().orEmpty()
+                val shared = database.runningSharedSession(code) ?: throw IllegalArgumentException("Kode sesi salah atau sesi belum dimulai")
+                val exams = JSONArray()
+                database.listPublishedExams().filter { database.listQuestions(it.id).isNotEmpty() }.forEach { exam ->
+                    exams.put(JSONObject().apply {
+                        put("id", exam.id); put("title", exam.title); put("subject", exam.subject)
+                        put("durationMinutes", exam.durationMinutes)
+                    })
+                }
+                json(Response.Status.OK, JSONObject().put("sessionTitle", shared.title).put("exams", exams))
+            } catch (e: Exception) {
+                json(Response.Status.BAD_REQUEST, JSONObject().put("error", e.message ?: "Tidak dapat memuat pilihan ujian"))
+            }
+        }
         if (session.uri == "/api/session-start" && session.method == Method.POST) {
             return try {
                 val body = readBody(session)
                 val name = body.optString("name").trim()
                 val sessionCode = body.optString("sessionCode").trim()
+                val examId = body.optLong("examId")
                 require(name.length in 2..60) { "Nama peserta harus 2-60 karakter" }
-                val assigned = database.assignedExam(sessionCode, name)
-                    ?: throw IllegalArgumentException("Sesi belum dimulai, nama belum ditugaskan, atau kode sesi salah")
-                val sharedSession = assigned.first
-                val exam = assigned.second
+                val sharedSession = database.runningSharedSession(sessionCode)
+                    ?: throw IllegalArgumentException("Kode sesi salah atau sesi belum dimulai")
+                val exam = database.listPublishedExams().firstOrNull { it.id == examId }
+                    ?: throw IllegalArgumentException("Mata pelajaran tidak tersedia dalam sesi ini")
+                require(database.listQuestions(exam.id).isNotEmpty()) { "Ujian belum memiliki soal" }
                 val startedAt = sharedSession.startedAt ?: throw IllegalArgumentException("Waktu mulai sesi belum tersedia")
                 val questions = database.listQuestions(exam.id)
                 require(questions.isNotEmpty()) { "Ujian belum memiliki soal" }
@@ -143,17 +161,18 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
           </div>
         </section>
         <section class="card" id="directCard" hidden><button class="secondary" onclick="backHome()">← Menu utama</button><h2 style="margin-top:16px">Ujian Langsung</h2><p class="muted">Pilih ujian yang diberikan guru.</p><div id="exams">Memuat daftar ujian...</div></section>
-        <section class="card" id="sharedCard" hidden><button class="secondary" onclick="backHome()">← Menu utama</button><h2 style="margin-top:16px">Ujian Bersama</h2><p class="muted">Masuk menggunakan nama yang didaftarkan guru dan kode sesi bersama.</p>
-          <label>Nama siswa</label><input id="sessionStudentName" maxlength="60" placeholder="Nama lengkap sesuai daftar guru">
+        <section class="card" id="sharedCard" hidden><button class="secondary" onclick="backHome()">← Menu utama</button><h2 style="margin-top:16px">Ujian Bersama</h2><p class="muted">Masukkan nama sendiri dan kode sesi dari guru. Setelah itu pilih satu mata pelajaran.</p>
+          <label>Nama siswa</label><input id="sessionStudentName" maxlength="60" placeholder="Masukkan nama lengkap">
           <label>Kode sesi</label><input id="sessionCode" maxlength="12" placeholder="Kode sesi dari guru">
-          <button class="full" onclick="startSessionExam()">Masuk Ujian Bersama</button><p class="muted" id="sessionError"></p>
+          <button class="full" onclick="loadSharedChoices()">Lihat Mata Pelajaran</button><p class="muted" id="sessionError"></p>
+          <div id="sharedChoices"></div>
         </section>
         <section class="card" id="loginCard" hidden><button class="secondary" onclick="backDirect()">← Kembali ke daftar ujian</button><h2 id="loginTitle" style="margin-top:16px">Masuk ujian</h2>
           <label>Nama siswa</label><input id="studentName" maxlength="60" placeholder="Masukkan nama lengkap siswa">
           <label>Kode ujian</label><input id="accessCode" maxlength="12" placeholder="Kode dari guru">
           <button class="full" onclick="startExam()">Mulai Ujian</button><p class="muted" id="loginError"></p>
         </section>
-        <section class="card" id="examCard" hidden><div class="timer" id="timer">Sisa waktu: --:--</div><h2 id="examTitle" style="margin-top:16px"></h2>
+        <section class="card" id="examCard" hidden><div class="timer" id="timer">Sisa waktu: --:--</div><div id="timeWarning" hidden style="margin-top:8px;padding:12px;border-radius:9px;background:#fff0cf;color:#805500;font-weight:bold">⚠️ Waktu ujian tersisa 3 menit!</div><h2 id="examTitle" style="margin-top:16px"></h2>
           <div id="questions"></div><button class="full" onclick="submitExam()">Kirim Jawaban</button><p class="muted">Periksa jawaban sebelum dikirim. Setelah dikirim, ujian tidak dapat diulang.</p>
         </section>
         <section class="card" id="resultCard" hidden><h2>Ujian Selesai</h2><div id="result"></div>
@@ -163,7 +182,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
         </section>
         </main>
         <script>
-        let selected=null,exam=null,seconds=0,timerId=null,submitted=false,reviewData=null,resultData=null;
+        let selected=null,exam=null,seconds=0,timerId=null,submitted=false,reviewData=null,resultData=null,warningShown=false;
         const $=id=>document.getElementById(id);
         function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
         function escAttr(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
@@ -177,32 +196,54 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
           }catch(e){$('exams').textContent='Gagal memuat daftar ujian.';}
         }
         function choose(id,title){selected=id;$('loginTitle').textContent=title;$('directCard').hidden=true;$('loginCard').hidden=false;}
-        function renderQuestions(data){$('questions').innerHTML=data.questions.map((q,i)=>'<div class="question"><strong>'+(i+1)+'. '+esc(q.question)+'</strong>'+q.options.map((o,j)=>'<label class="option"><input type="radio" name="q'+q.id+'" value="'+String.fromCharCode(65+j)+'"> '+String.fromCharCode(65+j)+'. '+esc(o)+'</label>').join('')+'</div>').join('');}
+        function draftKey(){return exam?'tata-ujian-draft-'+exam.attemptToken:'';}
+        function saveDraft(){if(!exam)return;const a={};exam.questions.forEach(q=>{const v=document.querySelector('input[name="q'+q.id+'"]:checked');if(v)a[q.id]=v.value;});try{localStorage.setItem(draftKey(),JSON.stringify(a));}catch(e){}}
+        function renderQuestions(data){$('questions').innerHTML=data.questions.map((q,i)=>'<div class="question"><strong>'+(i+1)+'. '+esc(q.question)+'</strong>'+q.options.map((o,j)=>'<label class="option"><input type="radio" name="q'+q.id+'" value="'+String.fromCharCode(65+j)+'"> '+String.fromCharCode(65+j)+'. '+esc(o)+'</label>').join('')+'</div>').join('');
+          try{const saved=JSON.parse(localStorage.getItem(draftKey())||'{}');Object.keys(saved).forEach(id=>{const el=document.querySelector('input[name="q'+id+'"][value="'+saved[id]+'"]');if(el)el.checked=true;});}catch(e){}
+          document.querySelectorAll('#questions input[type=radio]').forEach(el=>el.addEventListener('change',saveDraft));
+        }
         function beginExam(data,name){exam={...data,name};$('loginCard').hidden=true;$('sharedCard').hidden=true;$('directCard').hidden=true;$('examCard').hidden=false;$('examTitle').textContent=(data.subject?data.subject+' • ':'')+data.title;renderQuestions(data);}
         async function startExam(){
           $('loginError').textContent='';const name=$('studentName').value.trim(),code=$('accessCode').value.trim();
           try{const r=await fetch('/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({examId:selected,name,code})});const data=await r.json();if(!r.ok)throw Error(data.error||'Gagal masuk');
-            beginExam(data,name);seconds=data.durationMinutes*60;updateTimer();timerId=setInterval(()=>{seconds--;updateTimer();if(seconds<=0)submitExam();},1000);
+            beginExam(data,name);seconds=data.durationMinutes*60;startClock();
           }catch(e){$('loginError').textContent=e.message;}
         }
-        async function startSessionExam(){
-          $('sessionError').textContent='';const name=$('sessionStudentName').value.trim(),sessionCode=$('sessionCode').value.trim();
-          try{const r=await fetch('/api/session-start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,sessionCode})});const data=await r.json();if(!r.ok)throw Error(data.error||'Gagal masuk sesi');
-            beginExam(data,name);const offset=data.serverNow-Date.now();seconds=Math.max(0,Math.ceil((data.startedAt+data.durationMinutes*60000-(Date.now()+offset))/1000));updateTimer();
-            timerId=setInterval(()=>{seconds--;updateTimer();if(seconds<=0)submitExam();},1000);
+        async function loadSharedChoices(){
+          $('sessionError').textContent='';const code=$('sessionCode').value.trim(),name=$('sessionStudentName').value.trim();
+          if(name.length<2||code.length<4){$('sessionError').textContent='Masukkan nama dan kode sesi dengan benar.';return;}
+          try{const r=await fetch('/api/session-exams?code='+encodeURIComponent(code));const data=await r.json();if(!r.ok)throw Error(data.error||'Gagal memuat mata pelajaran');
+            $('sharedChoices').innerHTML='<h3>'+esc(data.sessionTitle)+'</h3><p class="muted">Pilih satu ujian. Pilihan akan terkunci setelah mulai.</p>'+
+              data.exams.map(e=>'<div class="exam"><strong>'+esc(e.subject)+' • '+esc(e.title)+'</strong><p class="muted">Durasi '+e.durationMinutes+' menit</p><button class="full" onclick="startChosenShared('+e.id+')">Pilih dan Mulai</button></div>').join('');
+            if(!data.exams.length)$('sharedChoices').innerHTML='<p class="muted">Belum ada ujian yang dipublikasikan guru.</p>';
           }catch(e){$('sessionError').textContent=e.message;}
         }
-        function updateTimer(){const m=Math.floor(seconds/60),s=seconds%60;$('timer').textContent='Sisa waktu: '+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');if(seconds<=60)$('timer').style.background='#ffe1e1';}
-        async function submitExam(){
+        async function startChosenShared(examId){
+          $('sessionError').textContent='';const name=$('sessionStudentName').value.trim(),sessionCode=$('sessionCode').value.trim();
+          try{const r=await fetch('/api/session-start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,sessionCode,examId})});const data=await r.json();if(!r.ok)throw Error(data.error||'Gagal masuk sesi');
+            beginExam(data,name);const offset=data.serverNow-Date.now();seconds=Math.max(0,Math.ceil((data.startedAt+data.durationMinutes*60000-(Date.now()+offset))/1000));startClock();
+          }catch(e){$('sessionError').textContent=e.message;}
+        }
+        function startClock(){warningShown=false;$('timeWarning').hidden=true;updateTimer();timerId=setInterval(()=>{seconds=Math.max(0,seconds-1);updateTimer();if(seconds<=0)submitExam(true);},1000);}
+        function updateTimer(){const m=Math.floor(seconds/60),s=seconds%60;$('timer').textContent='Sisa waktu: '+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');if(seconds<=60)$('timer').style.background='#ffe1e1';
+          if(seconds<=180&&seconds>0&&!warningShown){warningShown=true;$('timeWarning').hidden=false;if(navigator.vibrate)navigator.vibrate([250,120,250]);}
+        }
+        async function submitExam(autoSubmit=false){
           if(!exam||submitted)return;submitted=true;clearInterval(timerId);
           const answers={};exam.questions.forEach(q=>{const a=document.querySelector('input[name="q'+q.id+'"]:checked');if(a)answers[q.id]=a.value;});
           try{
-            const r=await fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({examId:exam.examId,name:exam.name,attemptToken:exam.attemptToken,answers})});
-            const data=await r.json();if(!r.ok)throw Error(data.error||'Pengiriman gagal');
+            let r=null,data=null,lastError=null;
+            for(let attempt=0;attempt<3;attempt++){
+              try{r=await fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({examId:exam.examId,name:exam.name,attemptToken:exam.attemptToken,answers,autoSubmit})});
+                data=await r.json();if(!r.ok)throw Error(data.error||'Pengiriman gagal');lastError=null;break;
+              }catch(e){lastError=e;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,900));}
+            }
+            if(lastError)throw lastError;
+            try{localStorage.removeItem(draftKey());}catch(e){}
             reviewData=data.review||[];resultData=data;$('examCard').hidden=true;$('resultCard').hidden=false;
-            $('result').innerHTML='<p><strong>'+esc(data.subject)+' • '+esc(data.examTitle)+'</strong></p><h2>Nilai: '+data.score+'</h2><p>Jawaban benar: '+data.correct+' dari '+data.total+' soal.</p><p class="muted">Jawaban telah tersimpan. Periksa rincian untuk mengetahui jawaban yang salah.</p>'+
+            $('result').innerHTML='<p><strong>'+esc(data.subject)+' • '+esc(data.examTitle)+'</strong></p><h2>Nilai: '+data.score+'</h2><p>Jawaban benar: '+data.correct+' dari '+data.total+' soal.</p><p class="muted">'+(autoSubmit?'Waktu habis. Jawaban yang sudah diisi berhasil dikirim otomatis.':'Jawaban telah tersimpan.')+' Soal kosong dihitung belum dijawab.</p>'+
               reviewData.map((q,i)=>{const ok=q.selected===q.correct;return '<div class="'+(ok?'correct':'wrong')+'"><strong>'+(i+1)+'. '+esc(q.question)+'</strong><p>Jawaban Anda: '+(q.selected?esc(q.selected)+'. '+esc(q.options[q.selected.charCodeAt(0)-65]):'Tidak dijawab')+'</p><p>Kunci: '+esc(q.correct)+'. '+esc(q.correctText)+'</p><strong>'+(ok?'BENAR':'SALAH')+'</strong></div>';}).join('');
-          }catch(e){submitted=false;$('timer').textContent=e.message;}
+          }catch(e){submitted=false;$('timer').textContent='Pengiriman gagal: '+e.message+'. Jawaban tersimpan di perangkat; tekan Kirim Jawaban untuk mencoba lagi.';}
         }
         function downloadReport(){
           if(!resultData||!reviewData)return;
