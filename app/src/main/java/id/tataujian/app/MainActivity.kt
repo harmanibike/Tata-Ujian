@@ -69,9 +69,14 @@ class MainActivity : ComponentActivity() {
         val lines = mutableListOf("TATA UJIAN - LAPORAN HASIL UJIAN", "Mata pelajaran: ${exam.subject}", "Ujian: ${exam.title}", "Nama peserta: ${student.studentName}", "Nilai: ${student.score}", "Benar: ${student.correct} dari ${student.total}", "Batas kelulusan: $minimum", "Status: ${if (student.score >= minimum) "LULUS" else "TIDAK LULUS"}", "")
         details.forEach { d ->
             lines += "Soal ${d.number}: ${d.question}"
-            lines += "Jawaban peserta: ${if (d.selectedKey.isBlank()) "Tidak dijawab" else d.selectedKey + ". " + d.selectedText}"
-            lines += "Jawaban benar: ${d.correctKey}. ${d.correctText}"
-            lines += "Hasil: ${if (d.isCorrect) "BENAR" else "SALAH"}"
+            if (d.questionType == "ESSAY") {
+                lines += "Jawaban esai: ${d.selectedText}"
+                lines += "Nilai: ${d.awardedPoints?.toString() ?: "Belum dinilai"} / ${d.maxPoints}"
+            } else {
+                lines += "Jawaban peserta: ${if (d.selectedKey.isBlank()) "Tidak dijawab" else d.selectedKey + ". " + d.selectedText}"
+                lines += "Jawaban benar: ${d.correctKey}. ${d.correctText}"
+                lines += "Hasil: ${if (d.isCorrect) "BENAR" else "SALAH"}"
+            }
             lines += ""
         }
         lines += "Dicetak: ${SimpleDateFormat("dd-MM-yyyy HH:mm", Locale("id","ID")).format(Date())}"
@@ -80,7 +85,7 @@ class MainActivity : ComponentActivity() {
     private fun buildSummaryReport(exam: ExamRecord, rows: List<SubmissionRecord>, minimum: Int): List<String> {
         val lines = mutableListOf("TATA UJIAN - REKAP NILAI PESERTA", "Mata pelajaran: ${exam.subject}", "Ujian: ${exam.title}", "Batas kelulusan: $minimum", "Jumlah peserta: ${rows.size}", "Lulus: ${rows.count { it.score >= minimum }}", "Tidak lulus: ${rows.count { it.score < minimum }}", "")
         rows.sortedByDescending { it.score }.forEachIndexed { index, item ->
-            lines += "${index + 1}. ${item.studentName} | Nilai: ${item.score} | Benar: ${item.correct}/${item.total} | ${if (item.score >= minimum) "LULUS" else "TIDAK LULUS"}"
+            lines += "${index + 1}. ${item.studentName} | Nilai: ${item.score} | Benar: ${item.correct}/${item.total} | ${if (!item.isGraded) "MENUNGGU PENILAIAN ESAI" else if (item.score >= minimum) "LULUS" else "TIDAK LULUS"}"
         }
         lines += ""
         lines += "Dicetak: ${SimpleDateFormat("dd-MM-yyyy HH:mm", Locale("id","ID")).format(Date())}"
@@ -545,7 +550,7 @@ private fun TataUjianScreen(
                                     Column(Modifier.weight(1f)) {
                                         Text(item.studentName, style = MaterialTheme.typography.titleMedium)
                                         Text("Benar ${item.correct}/${item.total} • Nilai ${item.score}${if(item.isGraded) "" else " • Menunggu penilaian esai"}", style = MaterialTheme.typography.bodySmall)
-                                        Text(if(item.score >= minimum) "LULUS" else "TIDAK LULUS", color=if(item.score >= minimum) Color(0xFF16834A) else MaterialTheme.colorScheme.error, style=MaterialTheme.typography.labelLarge)
+                                        Text(if(!item.isGraded) "MENUNGGU PENILAIAN ESAI" else if(item.score >= minimum) "LULUS" else "TIDAK LULUS", color=if(!item.isGraded) MaterialTheme.colorScheme.primary else if(item.score >= minimum) Color(0xFF16834A) else MaterialTheme.colorScheme.error, style=MaterialTheme.typography.labelLarge)
                                     }
                                     OutlinedButton(onClick={selectedSubmission=item.id;reportDetails=loadSubmissionDetails(item.id)}) { Text("Lihat laporan") }
                                 }
