@@ -33,7 +33,7 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 val items = JSONArray()
                 questions.forEach { q ->
                     items.put(JSONObject().apply {
-                        put("id", q.id); put("question", q.question)
+                        put("id", q.id); put("question", q.question); put("type", q.questionType); put("maxPoints", q.maxPoints)
                         put("options", JSONArray().put(q.optionA).put(q.optionB).put(q.optionC).put(q.optionD))
                     })
                 }
@@ -114,17 +114,18 @@ class LocalExamServer(context: Context) : NanoHTTPD(8080) {
                 val result = database.submitAnswers(token, examId, name, answers, body.optBoolean("autoSubmit", false))
                 val review = JSONArray()
                 database.listQuestions(examId).forEach { q ->
-                    val selected = answers.optString(q.id.toString(), "").uppercase()
-                    val correctText = when (q.correctAnswer) { "A" -> q.optionA; "B" -> q.optionB; "C" -> q.optionC; else -> q.optionD }
+                    val selected = answers.optString(q.id.toString(), "")
+                    val correctText = when (q.correctAnswer) { "A" -> q.optionA; "B" -> q.optionB; "C" -> q.optionC; "D" -> q.optionD; else -> "" }
                     review.put(JSONObject().apply {
-                        put("question", q.question)
+                        put("question", q.question); put("type", q.questionType); put("maxPoints", q.maxPoints)
                         put("options", JSONArray().put(q.optionA).put(q.optionB).put(q.optionC).put(q.optionD))
-                        put("selected", selected); put("correct", q.correctAnswer); put("correctText", correctText)
+                        put("selected", if(q.questionType=="MCQ") selected.uppercase() else selected)
+                        put("correct", q.correctAnswer); put("correctText", correctText)
                     })
                 }
                 val examRecord = database.listExams().firstOrNull { it.id == examId }
                 json(Response.Status.OK, JSONObject().put("submissionId", result.id).put("score", result.score)
-                    .put("correct", result.correct).put("total", result.total)
+                    .put("correct", result.correct).put("total", result.total).put("graded", !database.listSubmissions(examId).firstOrNull { it.id == result.id }?.isGraded.let { it == false })
                     .put("examTitle", examRecord?.title ?: "Ujian").put("subject", examRecord?.subject ?: "")
                     .put("review", review))
             } catch (e: Exception) {
